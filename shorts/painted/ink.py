@@ -26,8 +26,10 @@ def boil(pts, amp, seed):
     return P + np.random.default_rng(seed).normal(0, amp, P.shape)
 
 
-def xf(pts, x=0, y=0, s=1.0, rot=0.0, flip=False):
+def xf(pts, x=0, y=0, s=1.0, rot=0.0, flip=False, q=None):
+    """Yerelden ekrana. q = (en, boy) çarpanı: ezilme ve uzama, döndürmeden önce gövdenin kendi ekseninde uygulanır."""
     P = np.asarray(pts, np.float64) * [(-1 if flip else 1), 1]
+    if q is not None: P = P * q
     c, n = math.cos(math.radians(rot)), math.sin(math.radians(rot))
     return (P @ np.array([[c, n], [-n, c]])) * s + [x, y]
 

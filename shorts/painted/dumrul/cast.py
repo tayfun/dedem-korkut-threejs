@@ -45,6 +45,13 @@ def ik(sh, hand, l1, l2, side, prefer='out'):
     return max(e, key=key)
 
 
+def lag(cel, pts, y0, y1, amt=1.0):
+    """Ardından gelme: sarkan parçanın noktaları, gövdenin son hareketine göre geride kalır; y0'da bağlı, y1'e doğru serbest."""
+    P = np.asarray(pts, np.float64); L = getattr(cel, 'lag', None)
+    if L is None: return P
+    return P + np.clip((P[:, 1] - y0) / (y1 - y0), 0, 1)[:, None] * L * amt
+
+
 def lit(cel, pts, col, col_s, v=None, w=2.2, smooth=True, line=True, seed=0):
     """Düz dolgu + tek sert gölge (biçimin ışıktan uzağa kaydırılmış kopyasıyla kesişimi) + mürekkep çizgisi."""
     pts = np.asarray(pts, np.float64); v = cel.light if v is None else v
@@ -84,10 +91,10 @@ def head(cel, o, turn=0.0, tilt=0.0, expr='neutral'):
     skull = T([(0, -19), (10, -18), (16.5, -11), (17.5, -1), (15, 9), (8, 16), (0, 18), (-8, 16), (-15, 9), (-17.5, -1), (-16.5, -11), (-10, -18)])
     lit(cel, skull, SKIN, SKIN_S, w=2.0, seed=12)
     cel.shade(T([(-19, -22), (19, -22), (19, -10.5), (8, -9.5), (-8, -9.5), (-19, -10.5)]), SKIN_S, skull)        # börkün alna düşen gölgesi
-    beard = T([(-18.5, -3), (-22.5, 9), (-20, 21), (-13, 31), (-6.5, 29), (0, 37), (6.5, 29), (13, 31), (20, 21), (22.5, 9), (18.5, -3), (14, 6), (7 + tx, 5), (tx, 7), (-7 + tx, 5), (-14, 6)])
+    beard = T(lag(cel, [(-18.5, -3), (-22.5, 9), (-20, 21), (-13, 31), (-6.5, 29), (0, 37), (6.5, 29), (13, 31), (20, 21), (22.5, 9), (18.5, -3), (14, 6), (7 + tx, 5), (tx, 7), (-7 + tx, 5), (-14, 6)], 8, 37))
     lit(cel, beard, BEARD, BEARD_S, w=2.2, seed=13)
     for k, (x0, y0, x1, y1) in enumerate(((-13, 12, -11, 25), (-5, 13, -5, 26), (4, 13, 5, 26), (12, 12, 11, 24), (-1, 20, 0, 32))):                 # sakalda ışık tutamları
-        cel.line(T([(x0, y0), ((x0 + x1) / 2 + 0.8, (y0 + y1) / 2), (x1, y1)]), 1.5, BEARD_H, taper=(0.3, 0.7), seed=20 + k)
+        cel.line(T(lag(cel, [(x0, y0), ((x0 + x1) / 2 + 0.8, (y0 + y1) / 2), (x1, y1)], 8, 37)), 1.5, BEARD_H, taper=(0.3, 0.7), seed=20 + k)
     mx, my = tx, 12.5
     if mth == 'grin':
         m = T([(mx - 8, my - 2.5), (mx, my - 1), (mx + 8, my - 2.5), (mx + 6, my + 3.5), (mx, my + 5), (mx - 6, my + 3.5)])
@@ -154,6 +161,7 @@ def human(cel, sp, hl=(-41, -96), hr=(41, -96), kl='fist', kr='fist', expr='neut
     torso = S([(-13, -153), (13, -153), (sw - 4, -150), (sw + 2, -140), (cw + 1, -122), (cw - 3 + bw, -104), (37 + bw, -92), (40 + bw, -78), (46 + bw * 0.6, -50), (30, -44), (0, -42), (-30, -44), (-46 - bw * 0.6, -50), (-40 - bw, -78), (-37 - bw, -92), (-cw + 3 - bw, -104), (-cw - 1, -122), (-sw - 2, -140), (-sw + 4, -150)])
     if long:                                                                         # yere inen etek
         torso = np.vstack([torso[:8], S([(48 + bw * 0.6, -8), (30, -3), (0, -2), (-30, -3), (-48 - bw * 0.6, -8)]), torso[13:]])
+    torso = lag(cel, torso, -80, -4 if long else -44, 0.5 if long else 0.35) * [1, 0] + torso * [0, 1]              # etek gövdenin ardından savrulur (yalnız yana)
     lit(cel, torso, COAT, COAT_S, w=2.6, seed=90)
     cel.line(S([(0, -150), (2, -120), (0, -96)]), 1.4, taper=(0.1, 0.4), seed=91); cel.line(S([(0, -86), (-2, -64), (0, -43)]), 1.4, taper=(0.3, 0.1), seed=92)
     hw = 46 + bw * 0.6; hy = 42 if long else 0
@@ -269,7 +277,7 @@ def mk_head(w=17.0, h=19.0, s=1.0, beard=None, must=False, hat=None, hair=BEARD,
         ca, sa = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
         T = lambda q: ((np.asarray(q, np.float64) * s) @ np.array([[ca, sa], [-sa, ca]])) + o + [0, -(h + 1) * s * ca]
         tx = turn * 3.0
-        if hat == 'scarf': lit(cel, T([(-w - 5, -6), (-w - 4, -h - 5), (0, -h - 10), (w + 4, -h - 5), (w + 5, -6), (w + 14, 30), (0, 38), (-w - 14, 30)]), hc, hs, w=2.1, seed=58)
+        if hat == 'scarf': lit(cel, T(lag(cel, [(-w - 5, -6), (-w - 4, -h - 5), (0, -h - 10), (w + 4, -h - 5), (w + 5, -6), (w + 14, 30), (0, 38), (-w - 14, 30)], 0, 38, 0.8)), hc, hs, w=2.1, seed=58)
         if hat == 'hood': lit(cel, T([(-w - 7, 6), (-w - 8, -h - 2), (0, -h - 15), (w + 8, -h - 2), (w + 7, 6), (w + 12, 30), (0, 36), (-w - 12, 30)]), hc, hs, w=2.2, seed=58)
         if hat in (None, 'bork', 'cap', 'kalpak') and hair:
             hp = T([(-w - 1.5, 4), (-w - 2, -h * 0.7), (0, -h - 2), (w + 2, -h * 0.7), (w + 1.5, 4), (w - 1, -4), (-w + 1, -4)]); cel.fill(hp, hair); cel.line(hp, 1.6, closed=True, seed=57)
@@ -279,7 +287,7 @@ def mk_head(w=17.0, h=19.0, s=1.0, beard=None, must=False, hat=None, hair=BEARD,
         if beard:
             bc, bs = (WHT, WHT_S) if hair == WHT else (hair, BEARD_S)
             L = dict(short=10, long=34, point=24)[beard]
-            b = T([(-w - 0.5, 1), (-w - 2, h * 0.6), (-w * 0.6, h + L * 0.55), (0, h + L) if beard != 'short' else (0, h + L * 0.7), (w * 0.6, h + L * 0.55), (w + 2, h * 0.6), (w + 0.5, 1), (w * 0.7, 7), (tx, 9), (-w * 0.7, 7)])
+            b = T(lag(cel, [(-w - 0.5, 1), (-w - 2, h * 0.6), (-w * 0.6, h + L * 0.55), (0, h + L) if beard != 'short' else (0, h + L * 0.7), (w * 0.6, h + L * 0.55), (w + 2, h * 0.6), (w + 0.5, 1), (w * 0.7, 7), (tx, 9), (-w * 0.7, 7)], h * 0.5, h + L, 1.2))
             lit(cel, b, bc, bs, w=2.0, seed=13)
         n0 = 4.4 * nose
         ns = T([(tx - n0 * 0.6, -2), (tx + n0 * 0.5, -2.4), (tx + n0, 3.6 * nose), (tx + n0 * 0.9, 6 * nose), (tx, 7 * nose), (tx - n0, 5 * nose)])
@@ -301,7 +309,7 @@ def mk_head(w=17.0, h=19.0, s=1.0, beard=None, must=False, hat=None, hair=BEARD,
         elif hat == 'tall':
             lit(cel, T([(-w - 1, -h * 0.5), (-w * 0.7, -h - 26), (0, -h - 40), (w * 0.7, -h - 26), (w + 1, -h * 0.5), (0, -h * 0.75)]), CAPR, CAPR_S, w=2.0, seed=60)
             lit(cel, T([(-w - 2, -h * 0.4), (0, -h * 0.68), (w + 2, -h * 0.4), (w + 2, -h * 0.72), (0, -h), (-w - 2, -h * 0.72)]), BRASS, c('#b98a45'), w=1.7, seed=61)
-            for sx in (-1, 1): cel.line(T([(sx * (w - 2), 2), (sx * (w + 2), 40), (sx * (w - 1), 82)]), 5.5, BEARD, taper=(0, 0.2), seed=63 + sx)      # örgüler
+            for sx in (-1, 1): cel.line(T(lag(cel, [(sx * (w - 2), 2), (sx * (w + 2), 40), (sx * (w - 1), 82)], 2, 82, 1.5)), 5.5, BEARD, taper=(0, 0.2), seed=63 + sx)      # örgüler
         elif hat == 'hood': lit(cel, T([(-w - 3, -h * 0.25), (-w * 0.5, -h * 0.9), (0, -h * 0.72), (w * 0.5, -h * 0.9), (w + 3, -h * 0.25), (w + 8, -h - 1), (0, -h - 15), (-w - 8, -h - 1)]), hc, hs, w=2.0, seed=60)
         elif hat == 'turban':
             tb = T([(-w - 4, -h * 0.5), (-w - 6, -h - 6), (-w * 0.6, -h - 20), (0, -h - 24), (w * 0.6, -h - 20), (w + 6, -h - 6), (w + 4, -h * 0.5), (0, -h * 0.72)])
@@ -322,8 +330,10 @@ def _wings(cel, lean, dy):
                 ang = math.radians(96 - sx * 0 + (t - 0.2) * 62) ; L = L0 * (0.62 + 0.5 * math.sin(t * 2.6))
                 d = A(sx * math.cos(ang) * 1.0, math.sin(ang)); nrm = A(-d[1], d[0])
                 wd = 11 + L * 0.06
-                f = np.array([p - nrm * wd * 0.5, p + d * L * 0.5 - nrm * wd, p + d * L, p + d * L * 0.5 + nrm * wd, p + nrm * wd * 0.5])
+                lg = (cel.lag if getattr(cel, 'lag', None) is not None else np.zeros(2)) * (0.5 + 1.4 * t)          # uçtaki telekler daha çok gecikir
+                f = np.array([p - nrm * wd * 0.5 + lg * 0.3, p + d * L * 0.5 - nrm * wd + lg * 0.7, p + d * L + lg, p + d * L * 0.5 + nrm * wd + lg * 0.7, p + nrm * wd * 0.5 + lg * 0.3])
                 lit(cel, f, col, cs, w=1.6, seed=200 + row * 20 + i + sx)
+        if getattr(cel, 'lag', None) is not None: arm = arm + np.array([0.0, 0.2, 0.55, 1.0])[:, None] * cel.lag * 0.6
         lit(cel, np.vstack([arm + (0, -9), (arm + (0, 9))[::-1]]), c('#7b2433'), c('#521a2c'), w=1.9, seed=260 + sx)
 
 
@@ -368,7 +378,7 @@ def horse(cel, g=None):
     elif g < 0.5: P4 = [(-58, -74, -30, -50, -8, -22), (62, -76, 40, -46, 22, -20)]                      # toplanmış
     else: P4 = [(-58, -74, -96, -56, -128, -30), (62, -76, 98, -50, 130, -22)]                            # açılmış
     for hx, hy, kx, ky, fx, fy in P4: leg(hx + 10, hy, kx + 10, ky, fx + 12, fy, True)
-    tail = [(88, -112), (120, -118), (140, -84), (132, -40), (118, -58), (104, -88)]
+    tail = lag(cel, [(88, -112), (120, -118), (140, -84), (132, -40), (118, -58), (104, -88)], -118, -40, 1.6)
     lit(cel, tail, MANE, BEARD_S, w=1.9, seed=420)
     body = [(-84, -112), (-50, -128), (0, -122), (50, -126), (88, -114), (98, -86), (80, -62), (20, -56), (-40, -58), (-80, -64), (-98, -88)]
     lit(cel, body, HORSE, HORSE_S, w=2.5, seed=421)
@@ -380,6 +390,7 @@ def horse(cel, g=None):
     lit(cel, [(-96, -204), (-90, -226), (-82, -202)], HORSE, HORSE_S, w=1.6, seed=424)
     cel.fill([(-120, -178), (-114, -182), (-110, -176), (-116, -172)], c('#2a1c20')); cel.line([(-166, -136), (-152, -134)], 1.4, seed=425)
     mane = [(-100, -202), (-84, -190), (-66, -172), (-70, -150), (-60, -128), (-74, -124), (-80, -150), (-88, -176)]
+    if getattr(cel, 'lag', None) is not None: mane = np.asarray(mane, np.float64) + np.array([0, 0.5, 1, 1, 1, 0.6, 0.4, 0.2])[:, None] * cel.lag * 0.9
     lit(cel, mane, MANE, BEARD_S, w=1.7, seed=426)
     lit(cel, [(-36, -126), (36, -124), (42, -78), (-40, -80)], SASH, SASH_S, w=1.9, seed=427)                           # eyer örtüsü
     cel.line([(-150, -158), (-118, -160), (-60, -118)], 1.8, SASH_S, taper=(0, 0), seed=428)                             # dizgin
@@ -393,6 +404,7 @@ def rider(cel, sp, g=None, **pose):
     human(cel, sp, **pose)
     cel.tf = tf
     horse(cel, g)
+    cel.lag = None
     COAT, COAT_S = sp['coat']; BOOT, BOOT_S = sp['boot']
     lit(cel, [(-16, -128), (14, -130), (10, -92), (-22, -84), (-30, -100)], COAT, COAT_S, w=2.1, seed=430)
     lit(cel, [(-30, -98), (-12, -90), (-16, -52), (-44, -44), (-48, -54), (-30, -60)], BOOT, BOOT_S, w=2.0, seed=431)
@@ -400,7 +412,7 @@ def rider(cel, sp, g=None, **pose):
 
 def _veil(cel, lean, dy):
     """Duvak: başlığın ardından omuzlara ve sırta dökülür (gövdenin arkasında kalır)."""
-    lit(cel, [(-20, -196 + dy), (20, -196 + dy), (46, -150 + dy), (56, -92 + dy), (50, -40 + dy), (-50, -40 + dy), (-56, -92 + dy), (-46, -150 + dy)], WHT, WHT_S, w=2.0, seed=510)
+    lit(cel, lag(cel, [(-20, -196 + dy), (20, -196 + dy), (46, -150 + dy), (56, -92 + dy), (50, -40 + dy), (-50, -40 + dy), (-56, -92 + dy), (-46, -150 + dy)], -190, -40, 1.3), WHT, WHT_S, w=2.0, seed=510)
 
 
 def _kopuz(cel, lean, dy):

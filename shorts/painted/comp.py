@@ -81,14 +81,21 @@ def on(f, step=2):
     return f // step
 
 
-def keyed(d, keys):
+def keyed(d, keys, fast=2.4, arc=0.0):
     """Anahtar pozlar arası aralama. keys: [(çizim no, değer, 'hold'|'slow'|'fast'|'lin'), ...]; değer sayı ya da dizi.
-    'fast' çıkışta hızlı (sona yığar), 'slow' çıkışta yavaş; 'hold' bir sonraki anahtara dek tutar."""
+    'fast' çıkışta hızlı (sona yığar), 'slow' çıkışta yavaş; 'hold' bir sonraki anahtara dek tutar.
+    fast: kişinin temposu (büyükse çabuk oturur). arc: iki boyutlu değerlerde yol düz değil, yukarı bombeli bir kavis çizer."""
     if d <= keys[0][0]: return np.asarray(keys[0][1], np.float64)
     for (d0, v0, m), (d1, v1, _) in zip(keys, keys[1:]):
         if d0 <= d < d1:
             if m == 'hold': return np.asarray(v0, np.float64)
             t = (d - d0) / (d1 - d0)
-            t = {'slow': t * t, 'fast': 1 - (1 - t) ** 2.4, 'lin': t}.get(m, t)
-            return np.asarray(v0, np.float64) * (1 - t) + np.asarray(v1, np.float64) * t
+            t = {'slow': t * t, 'fast': 1 - (1 - t) ** fast, 'lin': t}.get(m, t)
+            a, b = np.asarray(v0, np.float64), np.asarray(v1, np.float64)
+            out = a * (1 - t) + b * t
+            if arc and a.shape == (2,):
+                dv = b - a; n = np.array([-dv[1], dv[0]])
+                if n[1] > 0: n = -n                                    # ekranda yukarı doğru bombe
+                out = out + n * arc * np.sin(np.pi * t)
+            return out
     return np.asarray(keys[-1][1], np.float64)

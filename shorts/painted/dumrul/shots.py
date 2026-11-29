@@ -15,12 +15,12 @@ ease = lambda t: t * t * (3 - 2 * t)
 A = K.A
 
 
-def val(spec, u):
+def val(spec, u, fast=2.4, arc=0.0):
     """Sabit değer ya da anahtar listesi [(u, değer, kip?)]. Metin değerler basamaklıdır; sayılar anahtarlar arasında aralanır."""
     if isinstance(spec, list) and spec and isinstance(spec[0], tuple) and isinstance(spec[0][0], (int, float)) and len(spec[0]) in (2, 3) and not isinstance(spec[0][1], (int, float)) or \
        (isinstance(spec, list) and spec and isinstance(spec[0], tuple) and len(spec[0]) == 3 and isinstance(spec[0][2], str)) or (isinstance(spec, list) and spec and isinstance(spec[0], tuple) and len(spec[0]) == 2 and isinstance(spec[0][1], (int, float)) and isinstance(spec, KeyList)):
         if isinstance(spec[0][1], str): return [k[1] for k in spec if k[0] <= u + 1e-9][-1] if spec[0][0] <= u + 1e-9 else spec[0][1]
-        return keyed(u, [(k[0], k[1], k[2] if len(k) > 2 else 'lin') for k in spec])
+        return keyed(u, [(k[0], k[1], k[2] if len(k) > 2 else 'lin') for k in spec], fast, arc)
     return spec
 
 
@@ -95,21 +95,53 @@ POSE = ('hl', 'hr', 'kl', 'kr', 'expr', 'turn', 'tilt', 'puff', 'lean', 'sink', 
 BLINKS = ('neutral', 'smug', 'joy', 'grief')
 
 
-def draw_actor(cel, cam, a, ud, d, idx):
-    kind = a['k']; pos = np.asarray(val(a['pos'], ud), np.float64)
+# Kişinin temposu: (geçişin çabukluğu, ardından gelen parçaların sönümü, salınım sıklığı). Ağır Dumrul geç oturur, oğlan çabuktur, Azrail süzülür.
+TEMPO = dict(dumrul=(1.8, 3.0, 0.85), azrail=(1.4, 3.6, 0.6), father=(1.5, 2.8, 0.8), mother=(1.9, 2.4, 1.0), wife=(2.6, 2.2, 1.1), boy=(3.6, 1.6, 1.4), trav=(3.0, 1.8, 1.3), dede=(1.5, 3.0, 0.8))
+
+
+def motion(cam, a, d, n, k):
+    """Oyuncunun son çizimlerdeki hareketinden üç şey çıkarır (yerel cm): ardından gelen parçaların gecikmesi (sakal, etek, kanat, yele),
+    düşey hız (uzama) ve yeni durmuş düşüş (ezilme). Kare, geçmiş çizimlerin anahtarlarından hesaplanır; durum taşınmaz."""
+    who = a.get('who', a['k']); fast, tau, om = TEMPO.get(who, (2.4, 2.2, 1.1))
+    def F(dd):
+        u = min(1.0, max(0.0, 2 * dd / max(1, n - 1)))
+        xy = cam.project([np.asarray(val(a['pos'], u), np.float64)])[0][0] / k
+        g = lambda key, df=0.0: float(val(a.get(key, df), u, fast)) if not isinstance(val(a.get(key, df), u, fast), (str, bool)) else 0.0
+        return np.array([xy[0] + g('lean') * 21 + g('tilt') * 0.4, xy[1] + g('sink') - g('up') * 100 + g('puff') * -3])
+    pts = [F(d - j) for j in range(0, 10)]
+    v = [(pts[j] - pts[j + 1]) if d - j - 1 >= 0 else np.zeros(2) for j in range(9)]
+    lag = -sum(v[j] * 0.85 * math.exp(-j / tau) * math.cos(om * j) for j in range(9))
+    m = np.linalg.norm(lag)
+    if m > 16: lag = lag * 16 / m
+    vy = [float(q[1]) for q in v]
+    stretch = min(0.12, abs(vy[0]) / 70)
+    squash = min(0.14, max(0.0, (max(0, vy[1]) + max(0, vy[2])) / 2 - 3 * abs(vy[0])) / 40 * 0.14)
+    sy = 1 + stretch - squash
+    return lag, (sy ** -0.6, sy), fast
+
+
+def draw_actor(cel, cam, a, ud, d, idx, n=48):
+    kind = a['k']; pos = np.asarray(val(a['pos'], ud), np.float64); cel.lag = None
     xy, z = cam.project([pos]); k = cam.f / z[0] / 100
     if z[0] < 0.2: return
     cel.light = np.array(a.get('light', (-2.4, 1.8))); cel.d = d; cel._n = idx * 1000
     if kind == 'flag':
         cel.tf = (xy[0][0], xy[0][1], k, 0, False); cel.wob = 0.15; flag(cel, d); return
     if kind == 'horse':
+        cel.lag = np.array([9.0, 4.0 if d % 2 else -4.0]) if val(a.get('gallop', False), ud) else None
         cel.tf = (xy[0][0], xy[0][1], k, float(val(a.get('rot', 0), ud)), bool(val(a.get('flip', False), ud))); cel.wob = 0.2; K.horse(cel, (d % 2) if val(a.get('gallop', False), ud) else None); return
     if kind == 'bier':
         cel.tf = (xy[0][0], xy[0][1], k, 0, False); cel.wob = 0.15; K.bier(cel, bool(val(a.get('dead', False), ud))); return
     rid = kind == 'rider'
     sp = K.CAST[a['who'] if rid else kind]
-    cel.tf = (xy[0][0], xy[0][1] - float(val(a.get('up', 0), ud)) * k * 100, k * (1 if rid else sp['k']), float(val(a.get('rot', 0), ud)), bool(val(a.get('flip', False), ud))); cel.wob = 0.22
-    pose = {p: val(a[p], ud) for p in POSE if p in a}
+    lag, q, fast = motion(cam, a, d, n, k * (1 if rid else sp['k']))
+    flip = bool(val(a.get('flip', False), ud)); rot = float(val(a.get('rot', 0), ud))
+    gal = rid and val(a.get('gallop', False), ud)
+    if gal: lag = lag + np.array([9.0, -5.0 if d % 2 else 5.0])                           # dörtnalda yele, sakal ve kuyruk geride kalır
+    if abs(rot) > 30: lag = lag * 0.3; q = (1.0, 1.0)                                      # yatan gövdede sarkan parça azdır
+    cel.lag = lag * [(-1 if flip else 1), 1]
+    cel.tf = (xy[0][0], xy[0][1] - float(val(a.get('up', 0), ud, fast)) * k * 100, k * (1 if rid else sp['k']), rot, flip, None if rid else q); cel.wob = 0.22
+    pose = {p: val(a[p], ud, fast, 0.2 if p in ('hl', 'hr') else 0.0) for p in POSE if p in a}
     for p in ('hl', 'hr'):
         if p in pose: pose[p] = tuple(np.asarray(pose[p], np.float64))
     for p in ('turn', 'tilt', 'puff', 'lean', 'sink'):
@@ -117,7 +149,6 @@ def draw_actor(cel, cam, a, ud, d, idx):
     if pose.get('expr', 'neutral') in BLINKS and (d + idx * 17) % 44 in (20, 21): pose['expr'] = 'blink'
     if val(a.get('walk', False), ud): pose['step'] = d * 0.95
     if rid:
-        gal = val(a.get('gallop', False), ud)
         if gal: cel.tf = (cel.tf[0], cel.tf[1] - (10 if d % 2 else 0) * k, cel.tf[2], (-4 if d % 2 else 3) * (-1 if cel.tf[4] else 1), cel.tf[4])
         K.rider(cel, sp, (d % 2) if gal else None, **pose)
     else: K.human(cel, sp, **pose)
@@ -143,7 +174,7 @@ def run(shot, f, n):
     fo = shot.get('focus', 0)
     if fo: back = C.blur(back, fo); body = C.blur(body, fo); front = C.blur(front, fo)
     mid, top = Cel(W, H), Cel(W, H)
-    for i, a, p in acts: draw_actor(top if (high or p[1] < S.Y0) else mid, cam, a, ud, d, i)
+    for i, a, p in acts: draw_actor(top if (high or p[1] < S.Y0) else mid, cam, a, ud, d, i, n)
     if shot.get('fx'):
         top.tf = None; top.wob = 0.0; top.d = d; top._n = 9000; top.light = np.array((-2.4, 1.8)); shot['fx'](top, cam, ud, d)
     img = C.over(back, tint(mid.rgba(), HAZE, 0.06))
