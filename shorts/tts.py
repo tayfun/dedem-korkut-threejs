@@ -36,5 +36,18 @@ def synth(text, voice, out, model=MODEL, settings=SETTINGS, previous=None):
     return al.get('character_end_times_seconds', [0])[-1]
 
 
+def sfx(text, out, seconds=None, influence=0.45):
+    """ElevenLabs ses efekti: metinden kısa bir ses (mp3). Yalnızca kodla üretilemeyen canlı sesler için (kişneme, ağıt, kanat)."""
+    body = dict(text=text, prompt_influence=influence)
+    if seconds: body['duration_seconds'] = seconds
+    req = urllib.request.Request('https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128', data=json.dumps(body).encode(), headers={'xi-api-key': key(), 'Content-Type': 'application/json'})
+    try: data = urllib.request.urlopen(req, timeout=180).read()
+    except urllib.error.HTTPError as e: raise SystemExit(f'ElevenLabs {e.code}: {e.read().decode()[:400]}')
+    os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
+    open(out, 'wb').write(data)
+    json.dump(dict(text=text, seconds=seconds, influence=influence), open(os.path.splitext(out)[0] + '.json', 'w'), ensure_ascii=False)
+    return len(data)
+
+
 if __name__ == '__main__':
     print('süre %.2f sn' % synth(sys.argv[3], sys.argv[1], sys.argv[2]))
