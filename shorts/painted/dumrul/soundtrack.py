@@ -9,15 +9,17 @@ SFX = 'shorts/painted/dumrul/audio/sfx'
 LIVE = dict(neigh=('A horse neighing loudly in fright, single whinny, outdoors, close', 2.5),
             wail=('Several women wailing and keening in mourning, sorrowful lament, outdoors, no music, no words', 4.0),
             wings=('Huge heavy feathered wings beating slowly, three powerful flaps, deep whooshing air', 3.0),
-            dove=('A single dove taking off, quick soft wing flutter fading away', 2.0))
+            dove=('A single dove taking off, quick soft wing flutter fading away', 2.0),
+            coins=('Small silver coins dropped one by one into an open palm already holding coins, bright metallic clinks, close, dry, no reverb', 3.0),
+            coinrain=('A big handful of small metal coins pouring and jingling down onto a pile of coins, bright, close, dry', 3.0))
 
 # (bölüm, çekim sırası) → [(çekim içindeki an 0..1, ses, düzey dB, sağ-sol)]
 CUES = {
     ('kopru', 3): [(0.0, 'steps:1.6', -16, -0.4)],
-    ('kopru', 4): [(0.05 + 0.8 * i / 12, 'coin', -13, 0.1) for i in range(12)],
+    ('kopru', 4): [(0.04, 'coins', -9, 0.1)],
     ('kopru', 5): [(0.0, 'steps:1.2', -18, -0.3), (0.45, 'whoosh', -12, 0.2)],
     ('kopru', 6): [(0.22, 'whoosh', -9, 0.1), (0.3, 'thud', -5, -0.1), (0.62, 'whoosh', -9, 0.1), (0.7, 'thud', -5, -0.1)],
-    ('kopru', 7): [(0.02 + 0.07 * i, 'coin', -15, (i % 5 - 2) * 0.3) for i in range(13)],
+    ('kopru', 7): [(0.0, 'coinrain', -10, 0.0)],
     ('ovunme', 0): [(0.12, 'whoosh', -12, 0.0), (0.52, 'thud', -14, 0.0)],
     ('ovunme', 2): [(0.15, 'whoosh', -10, 0.2), (0.2, 'steps:1.5', -16, -0.6)],
     ('oba', 1): [(0.5, 'wail', -11, -0.2)],

@@ -47,9 +47,20 @@ def voice():
     from ...deli_dumrul.voice import VOICE, MODEL
     os.makedirs(X.AUDIO, exist_ok=True)
     for slug in X.ORDER:
-        p = X.path(slug, 'json')
-        if os.path.exists(p) and json.load(open(p))['text'] == X.TEXT[slug]: continue
-        print(slug, len(X.TEXT[slug]), 'harf', '%.1f sn' % tts.synth(X.TEXT[slug], VOICE, X.path(slug, 'mp3'), model=MODEL), flush=True)
+        p = X.path(slug, 'json'); say = X.SPOKEN.get(slug, X.TEXT[slug])
+        if os.path.exists(p) and json.load(open(p))['text'] == X.TEXT[slug] and json.load(open(p)).get('spoken', X.TEXT[slug]) == say: continue
+        print(slug, len(say), 'harf', '%.1f sn' % tts.synth(say, VOICE, X.path(slug, 'mp3'), model=MODEL), flush=True)
+        if say != X.TEXT[slug]: retime(p, X.TEXT[slug], say)
+
+
+def retime(p, text, say):
+    """Okunuş metniyle üretilen harf zamanlamasını altyazı metnine eşler (eklenen noktalama atılır)."""
+    import json, difflib
+    d = json.load(open(p)); al = d['alignment']; keys = [k for k in al if isinstance(al[k], list) and len(al[k]) == len(say)]
+    keep = [j for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, text, say, autojunk=False).get_opcodes() if tag == 'equal' for j in range(j1, j2)]
+    assert len(keep) == len(text), 'okunuş metni altyazıdan yalnızca eklenen noktalamayla ayrılabilir'
+    for k in keys: al[k] = [al[k][j] for j in keep]
+    d['text'], d['spoken'] = text, say; json.dump(d, open(p, 'w'), ensure_ascii=False)
 
 
 def over(u=0.6, jobs=10):
@@ -73,30 +84,51 @@ def soundmix(parts, slugs, d, card=True):
     return f'{d}/mix.wav'
 
 
-def film(out, slugs, jobs=10, card=True, only_sound=False):
-    warm()
+PARTS = 'shorts/out/boyali-parts'
+
+
+def nframes(p):
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', p], capture_output=True, text=True)
+    return int(r.stdout.strip() or 0)
+
+
+def film(out, slugs, jobs=10, card=True, only_sound=False, redo=()):
+    """Bölümler ayrı ayrı çizilip shorts/out/boyali-parts/ içinde saklanır; kare sayısı tutan bölüm yeniden çizilmez (redo ile zorlanır).
+    Ses kurgusu her seferinde yeniden kurulur: yalnızca ses değiştiyse film bir iki dakikada birleşir."""
+    warm(); os.makedirs(PARTS, exist_ok=True)
     with tempfile.TemporaryDirectory() as d:
-        jobsl = []; k = 0; parts = []
+        parts = []
         for slug in slugs:
-            n = X.frames(slug)
-            for f in range(n): jobsl.append((slug, f, f'{d}/{k:06d}.jpg')); k += 1
-            wav = f'{d}/{slug}.wav'
+            n = X.frames(slug); wav = f'{d}/{slug}.wav'
             subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', X.path(slug, 'mp3'), '-af', f'adelay={int(X.LEAD * 1000)}:all=1,apad', '-t', f'{n / X.FPS:.4f}', '-ar', '44100', '-ac', '1', wav], check=True)
             parts.append(wav)
         mixed = soundmix(parts, slugs, d, card)
         if only_sound: os.replace(mixed, out); print('ses', out); return
-        with Pool(jobs) as p:
-            for j, _ in enumerate(p.imap_unordered(_frame, jobsl, chunksize=4)):
-                if j % 100 == 0: print('kare', j, '/', k, flush=True)
-        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(X.FPS), '-i', f'{d}/%06d.jpg', '-i', mixed,
-                        '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', f'{d}/main.mp4'], check=True)
-        if card:                                                             # kapanış kartı (ortak): 5 sn, sessiz
+        vids = []; k = 0
+        for slug in slugs:
+            n = X.frames(slug); p = f'{PARTS}/{slug}.mp4'; vids.append(p); k += n
+            if slug not in redo and os.path.exists(p) and nframes(p) == n: continue
+            print('çiziliyor', slug, n, 'kare', flush=True); os.makedirs(f'{d}/{slug}')
+            with Pool(jobs) as pool: list(pool.imap_unordered(_frame, [(slug, f, f'{d}/{slug}/{f:06d}.jpg') for f in range(n)], chunksize=4))
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(X.FPS), '-i', f'{d}/{slug}/%06d.jpg', '-c:v', 'libx264', '-crf', '12', '-preset', 'fast', '-pix_fmt', 'yuv420p', p], check=True)
+        if card:
             from ... import credits
-            credits.render(f'{d}/card.mp4')
-            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', f'{d}/main.mp4', '-i', f'{d}/card.mp4', '-filter_complex', f'[1:v]fps={X.FPS},format=yuv420p[c];[0:v][c]concat=n=2:v=1:a=0[v]',
-                            '-map', '[v]', '-map', '0:a', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out], check=True)
-        else: os.replace(f'{d}/main.mp4', out)
+            credits.render(f'{d}/card.mp4'); vids.append(f'{d}/card.mp4')
+        ins = sum((['-i', v] for v in vids), [])
+        flt = ''.join(f'[{i}:v]fps={X.FPS},format=yuv420p,setsar=1[v{i}];' for i in range(len(vids))) + ''.join(f'[v{i}]' for i in range(len(vids))) + f'concat=n={len(vids)}:v=1:a=0[v]'
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error'] + ins + ['-i', mixed, '-filter_complex', flt, '-map', '[v]', '-map', f'{len(vids)}:a', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p',
+                        '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out], check=True)
     print('bitti', out, '%.1f sn' % (k / X.FPS + (5 if card else 0)))
+
+
+def small(src, out, mb=24.0):
+    """İki geçişli sıkıştırma: dosya mb megabaytın altında kalır."""
+    dur = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', src], capture_output=True, text=True).stdout)
+    vb = int(mb * 8000 / dur - 128 - 12)
+    with tempfile.TemporaryDirectory() as d:
+        for n, extra in ((1, ['-an', '-f', 'mp4', '/dev/null']), (2, ['-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out])):
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', src, '-c:v', 'libx264', '-preset', 'slow', '-b:v', f'{vb}k', '-pass', str(n), '-passlogfile', f'{d}/p', '-pix_fmt', 'yuv420p'] + extra, check=True)
+    print('küçük', out, '%.1f MB' % (os.path.getsize(out) / 1e6))
 
 
 if __name__ == '__main__':
@@ -105,5 +137,6 @@ if __name__ == '__main__':
     elif cmd == 'strip': strip(sys.argv[2], int(sys.argv[3]))
     elif cmd == 'voice': voice()
     elif cmd == 'sound': film(sys.argv[2], list(X.ORDER), only_sound=True)
+    elif cmd == 'small': small(sys.argv[2], sys.argv[3])
     elif cmd == 'over': over(float(sys.argv[2]) if len(sys.argv) > 2 else 0.6)
     else: film(sys.argv[2], sys.argv[3:] or list(X.ORDER), card=len(sys.argv) == 3)

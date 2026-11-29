@@ -268,7 +268,7 @@ def fx_birds(n=11):
     return fx
 
 
-from .scenes import SCENES, ORDER, AUDIO, TEXT          # sahneler ayrı dosyada; yukarıdaki yardımcıları kullanır
+from .scenes import SCENES, ORDER, AUDIO, TEXT, SPOKEN          # sahneler ayrı dosyada; yukarıdaki yardımcıları kullanır
 
 
 # ----------------------------------------------------------------------------- zaman çizelgesi ve kare

@@ -22,6 +22,9 @@ TEXT = dict(zip(ORDER, [
     'Hak Teala’ya hoş geldi. Azrail ananın babanın canını aldı; Deli Dumrul yüz kırk yıl daha yoldaşıyla yaşadı.',
     'Dedem Korkut gelip boy boyladı: “Kadir Tanrı seni namerde muhtaç etmesin.”']))
 
+# Okunuş, altyazıdan yalnızca noktalamada ayrılabilir. "Kadir Tanrı" tek öbektir: virgül ondan sonra durur ki ses "Kadir"den sonra duraklayıp bir kişiye seslenir gibi okumasın.
+SPOKEN = {'dede': 'Dedem Korkut gelip boy boyladı: “Kadir Tanrı, seni namerde muhtaç etmesin.”'}
+
 
 def sway(a, b, n=4, u0=0.0, u1=1.0):
     """İki poz arasında tutularak gidip gelme (ağıt, kahkaha)."""
