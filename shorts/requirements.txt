@@ -4,3 +4,4 @@
 opencv-python-headless   # odak dışı arka plan önbelleği ve hızlı cila
 resvg-py                 # hızlı SVG çizici
 faster-whisper           # seslendirme gelince sözcük zamanlaması
+pycairo                  # boyalı filmler (shorts/painted): sel çizimi
