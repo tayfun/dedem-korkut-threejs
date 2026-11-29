@@ -40,7 +40,29 @@ def strip(slug, i, jobs=10):
     path = f'shorts/painted/dumrul/look/strip-{slug}-{i}.jpg'; cv2.imwrite(path, cv2.cvtColor(np.hstack(ims), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85]); print(path)
 
 
-def film(out, slugs, jobs=10):
+def voice():
+    """Eksik ya da metni değişmiş bölümleri Alp'in sesiyle üretir (ElevenLabs, eleven_v4)."""
+    import json
+    from ... import tts
+    from ...deli_dumrul.voice import VOICE, MODEL
+    os.makedirs(X.AUDIO, exist_ok=True)
+    for slug in X.ORDER:
+        p = X.path(slug, 'json')
+        if os.path.exists(p) and json.load(open(p))['text'] == X.TEXT[slug]: continue
+        print(slug, len(X.TEXT[slug]), 'harf', '%.1f sn' % tts.synth(X.TEXT[slug], VOICE, X.path(slug, 'mp3'), model=MODEL), flush=True)
+
+
+def over(u=0.6, jobs=10):
+    """Bütün filmin çekimlerinden birer küçük kare: genel bakış."""
+    warm(); todo = [(s, i, u) for s in X.ORDER for i in range(len(X.SCENES[s]))]
+    with Pool(jobs) as p: ims = p.map(_still, todo)
+    ims = [cv2.resize(im, (198, 352), interpolation=cv2.INTER_AREA) for im in ims]; cols = 13; rows = (len(ims) + cols - 1) // cols
+    out = np.full((rows * 358, cols * 204, 3), 230, np.uint8)
+    for i, im in enumerate(ims): out[(i // cols) * 358 + 3:(i // cols) * 358 + 355, (i % cols) * 204 + 3:(i % cols) * 204 + 201] = im
+    path = 'shorts/painted/dumrul/look/genel.jpg'; cv2.imwrite(path, cv2.cvtColor(out, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 86]); print(path, len(ims), 'çekim', '%.1f sn' % (sum(X.frames(s) for s in X.ORDER) / X.FPS))
+
+
+def film(out, slugs, jobs=10, card=True):
     warm()
     with tempfile.TemporaryDirectory() as d:
         jobsl = []; k = 0; parts = []
@@ -55,12 +77,20 @@ def film(out, slugs, jobs=10):
                 if j % 100 == 0: print('kare', j, '/', k, flush=True)
         open(f'{d}/l.txt', 'w').write(''.join(f"file '{p}'\n" for p in parts))
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(X.FPS), '-i', f'{d}/%06d.jpg', '-f', 'concat', '-safe', '0', '-i', f'{d}/l.txt', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11',
-                        '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out], check=True)
-    print('bitti', out, '%.1f sn' % (k / X.FPS))
+                        '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', f'{d}/main.mp4'], check=True)
+        if card:                                                             # kapanış kartı (ortak): 5 sn, sessiz
+            from ... import credits
+            credits.render(f'{d}/card.mp4')
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', f'{d}/main.mp4', '-i', f'{d}/card.mp4', '-filter_complex', f'[1:v]fps={X.FPS},format=yuv420p[c];[0:v][c]concat=n=2:v=1:a=0[v];[0:a]apad=pad_dur={credits.SECONDS}[a]',
+                            '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out], check=True)
+        else: os.replace(f'{d}/main.mp4', out)
+    print('bitti', out, '%.1f sn' % (k / X.FPS + (5 if card else 0)))
 
 
 if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd == 'sheet': sheet(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 0.6)
     elif cmd == 'strip': strip(sys.argv[2], int(sys.argv[3]))
-    else: film(sys.argv[2], sys.argv[3:] or list(X.SCENES))
+    elif cmd == 'voice': voice()
+    elif cmd == 'over': over(float(sys.argv[2]) if len(sys.argv) > 2 else 0.6)
+    else: film(sys.argv[2], sys.argv[3:] or list(X.ORDER), card=len(sys.argv) == 3)

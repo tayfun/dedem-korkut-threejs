@@ -178,6 +178,7 @@ def human(cel, sp, hl=(-41, -96), hr=(41, -96), kl='fist', kr='fist', expr='neut
         cf = np.array([hp - u * 13 + n * 9.6, hp - u * 5 + n * 9, hp - u * 5 - n * 9, hp - u * 13 - n * 9.6])
         lit(cel, cf, CUFF, CUFF_S, w=1.7, smooth=False, seed=103 + sx)
         hand(cel, hp, kind, sx, math.atan2(u[0], -u[1]) if kind == 'open' else math.atan2(u[1], u[0]) * 0.4)
+    if sp.get('front'): sp['front'](cel, lean, dy)
     (sp['head'] or head)(cel, A(*sh(0, -150)), turn, tilt, expr)
 
 
@@ -269,7 +270,6 @@ def mk_head(w=17.0, h=19.0, s=1.0, beard=None, must=False, hat=None, hair=BEARD,
         T = lambda q: ((np.asarray(q, np.float64) * s) @ np.array([[ca, sa], [-sa, ca]])) + o + [0, -(h + 1) * s * ca]
         tx = turn * 3.0
         if hat == 'scarf': lit(cel, T([(-w - 5, -6), (-w - 4, -h - 5), (0, -h - 10), (w + 4, -h - 5), (w + 5, -6), (w + 14, 30), (0, 38), (-w - 14, 30)]), hc, hs, w=2.1, seed=58)
-        if hat == 'tall': lit(cel, T([(-w - 4, -h), (0, -h - 6), (w + 4, -h), (w + 16, 40), (w + 6, 78), (0, 60), (-w - 6, 78), (-w - 16, 40)]), WHT, WHT_S, w=2.0, seed=58)
         if hat == 'hood': lit(cel, T([(-w - 7, 6), (-w - 8, -h - 2), (0, -h - 15), (w + 8, -h - 2), (w + 7, 6), (w + 12, 30), (0, 36), (-w - 12, 30)]), hc, hs, w=2.2, seed=58)
         if hat in (None, 'bork', 'cap', 'kalpak') and hair:
             hp = T([(-w - 1.5, 4), (-w - 2, -h * 0.7), (0, -h - 2), (w + 2, -h * 0.7), (w + 1.5, 4), (w - 1, -4), (-w + 1, -4)]); cel.fill(hp, hair); cel.line(hp, 1.6, closed=True, seed=57)
@@ -396,3 +396,28 @@ def rider(cel, sp, g=None, **pose):
     COAT, COAT_S = sp['coat']; BOOT, BOOT_S = sp['boot']
     lit(cel, [(-16, -128), (14, -130), (10, -92), (-22, -84), (-30, -100)], COAT, COAT_S, w=2.1, seed=430)
     lit(cel, [(-30, -98), (-12, -90), (-16, -52), (-44, -44), (-48, -54), (-30, -60)], BOOT, BOOT_S, w=2.0, seed=431)
+
+
+def _veil(cel, lean, dy):
+    """Duvak: başlığın ardından omuzlara ve sırta dökülür (gövdenin arkasında kalır)."""
+    lit(cel, [(-20, -196 + dy), (20, -196 + dy), (46, -150 + dy), (56, -92 + dy), (50, -40 + dy), (-50, -40 + dy), (-56, -92 + dy), (-46, -150 + dy)], WHT, WHT_S, w=2.0, seed=510)
+
+
+def _kopuz(cel, lean, dy):
+    """Kopuz: armudi gövde kucakta, sap sol omuza uzanır."""
+    lit(cel, [(-34, -152 + dy), (-28, -156 + dy), (6, -112 + dy), (0, -106 + dy)], STRAP, STRAP_S, w=1.7, smooth=False, seed=500)
+    lit(cel, [(-6, -118 + dy), (14, -122 + dy), (30, -104 + dy), (30, -84 + dy), (14, -70 + dy), (-6, -76 + dy), (-14, -96 + dy)], c('#b07a48'), c('#7a5240'), w=2.1, seed=501)
+    cel.fill([(8, -100 + dy), (14, -104 + dy), (20, -98 + dy), (14, -92 + dy)], c('#3a2c30'))
+    for q in range(3): cel.line([(-30 + q * 2, -152 + dy), (14 + q * 3, -84 + dy)], 0.9, WHT, taper=(0, 0), seed=503 + q)
+
+
+CAST.update({
+    'father': dict(k=0.9, sw=33, cw=35, belly=3, coat=(c('#8a7a6a'), c('#5c5058')), sash=(c('#5f6f9c'), c('#3c456f')), cuff=(WHT, WHT_S), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=False, long=True, back=None,
+                   head=mk_head(16, 19, beard='long', hair=WHT, must=True, hat='kalpak', nose=1.3, hcol=(c('#5a4648'), c('#3a2c38')))),
+    'mother': dict(k=0.86, sw=32, cw=36, belly=5, coat=(c('#7a5670'), c('#523a56')), sash=(c('#c9a45a'), c('#8f6f4c')), cuff=(WHT, WHT_S), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=False, long=True, back=None,
+                   head=mk_head(16.5, 17.5, hat='scarf', hair=None, nose=0.95, hcol=(c('#f1e4c8'), c('#b9a8b0')))),
+    'wife': dict(k=0.96, sw=30, cw=32, belly=0, coat=(c('#b5382f'), c('#7f2a3a')), sash=(c('#e6bd62'), c('#b98a45')), cuff=(c('#e6bd62'), c('#b98a45')), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=False, long=True, back=_veil,
+                 head=mk_head(14.5, 18.5, hat='tall', hair=None, lash=True, nose=0.7)),
+    'dede': dict(k=1.0, sw=33, cw=35, belly=2, coat=(c('#efe6d2'), c('#b3a6b6')), sash=(c('#3f6f8a'), c('#2c4a66')), cuff=(c('#3f6f8a'), c('#2c4a66')), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=False, long=True, back=None, front=_kopuz,
+                 head=mk_head(15.5, 20, beard='long', hair=WHT, must=True, hat='turban', nose=1.2)),
+})
