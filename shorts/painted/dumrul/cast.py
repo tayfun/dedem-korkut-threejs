@@ -62,6 +62,10 @@ def hand(cel, p, kind, side, ang=0.0):
         lit(cel, palm, SKIN, SKIN_S, w=1.9, seed=3)
         for q in ((-1.0, -8.5), (2.4, -9), (5.8, -7.5)): cel.line(R([q, (q[0] * 0.9, -4.5)]), 1.0, SKIN_S, taper=(0.1, 0.6), seed=5)
     else:
+        if kind == 'sword':                                                           # kara kılıç: eğri namlu, haç balçak
+            bl = R([(-2.5, -8), (2.5, -8), (5, -50), (10, -84), (17, -104), (8, -86), (0, -52)])
+            cel.fill(bl, c('#3b3a4d')); cel.shade(bl + A(-2.2, 0), c('#8f93b0'), bl); cel.line(bl, 1.6, closed=True, seed=15)
+            gd = R([(-11, -9), (11, -9), (11, -5), (-11, -5)]); cel.fill(gd, BRASS, smooth=False); cel.line(gd, 1.3, closed=True, smooth=False, seed=16)
         fist = R([(-7, -3), (-5, -8), (1, -9.5), (7, -7), (9, 0), (7, 6), (0, 8), (-6, 5)])
         lit(cel, fist, SKIN, SKIN_S, w=1.9, seed=4)
         for k in range(3): cel.line(R([(-3 + k * 4, -8.5), (-2.4 + k * 4, -3)]), 1.2, seed=6 + k)
@@ -138,8 +142,9 @@ def human(cel, sp, hl=(-41, -96), hr=(41, -96), kl='fist', kr='fist', expr='neut
     if sp['back']: sp['back'](cel, lean, dy)
     sh = lambda x, y: (x + lean * (-y) * 0.01 * 14, y + dy if y < -44 else y)        # yatma: yukarı çıktıkça kayar
     S = lambda pts: np.array([sh(x, y) for x, y in pts], np.float64)
+    long = sp.get('long', False)
     for sx in (-1, 1):                                                               # bacak ve çizme
-        hipx = sx * 15; fx = sx * 21
+        hipx = sx * 15; fx = sx * (15 if long else 21)
         up = max(0.0, math.sin(step + (0 if sx < 0 else math.pi))) * 7 if step is not None else 0.0      # yürürken ayak sırayla kalkar
         lit(cel, limb(A(*sh(hipx, -84)), A(sx * 19 + (sx * dy * 0.5), -44 + dy * 0.5 - up * 0.6), A(fx, -26 - up), 12.5, 11, 9.5), PANT, PANT_S, seed=80 + sx)
         boot = [(fx - sx * 9.5, -33 - up), (fx + sx * 9.5, -33 - up), (fx + sx * 9, -9 - up), (fx + sx * 21, -5 - up), (fx + sx * 21.5, -up), (fx - sx * 10, -up)]
@@ -147,11 +152,14 @@ def human(cel, sp, hl=(-41, -96), hr=(41, -96), kl='fist', kr='fist', expr='neut
         cel.line([(fx - sx * 9, -27 - up), (fx + sx * 9, -26 - up)], 1.3, seed=84)
     sw, cw = sp['sw'] + 3 * p, sp['cw'] + 7 * p
     torso = S([(-13, -153), (13, -153), (sw - 4, -150), (sw + 2, -140), (cw + 1, -122), (cw - 3 + bw, -104), (37 + bw, -92), (40 + bw, -78), (46 + bw * 0.6, -50), (30, -44), (0, -42), (-30, -44), (-46 - bw * 0.6, -50), (-40 - bw, -78), (-37 - bw, -92), (-cw + 3 - bw, -104), (-cw - 1, -122), (-sw - 2, -140), (-sw + 4, -150)])
+    if long:                                                                         # yere inen etek
+        torso = np.vstack([torso[:8], S([(48 + bw * 0.6, -8), (30, -3), (0, -2), (-30, -3), (-48 - bw * 0.6, -8)]), torso[13:]])
     lit(cel, torso, COAT, COAT_S, w=2.6, seed=90)
     cel.line(S([(0, -150), (2, -120), (0, -96)]), 1.4, taper=(0.1, 0.4), seed=91); cel.line(S([(0, -86), (-2, -64), (0, -43)]), 1.4, taper=(0.3, 0.1), seed=92)
-    hw = 46 + bw * 0.6
-    hem = S([(-hw, -50), (-30, -44), (0, -42), (30, -44), (hw, -50), (hw - 0.5, -56.5), (30, -51), (0, -49), (-30, -51), (-hw + 0.5, -56.5)])
-    cel.fill(hem, CUFF); cel.shade(hem + cel.light, CUFF_S, hem); cel.line(S([(-hw + 0.5, -56.5), (-30, -51), (0, -49), (30, -51), (hw - 0.5, -56.5)]), 1.3, seed=93)
+    hw = 46 + bw * 0.6; hy = 42 if long else 0
+    hem = S([(-hw, -50), (-30, -44), (0, -42), (30, -44), (hw, -50), (hw - 0.5, -56.5), (30, -51), (0, -49), (-30, -51), (-hw + 0.5, -56.5)]) + [0, hy]
+    if long: hem = hem + [0, 0]
+    cel.fill(hem, CUFF); cel.shade(hem + cel.light, CUFF_S, hem); cel.line(S([(-hw + 0.5, -56.5), (-30, -51), (0, -49), (30, -51), (hw - 0.5, -56.5)]) + [0, hy], 1.3, seed=93)
     for sx in ((-1, 1) if sp['straps'] else ()):                                     # çapraz zımbalı kayışlar
         st = S([(sx * 30, -151), (sx * 38, -146), (-sx * 30, -97), (-sx * 37, -103)])
         lit(cel, st, STRAP, STRAP_S, w=1.6, smooth=False, seed=94 + sx)
@@ -245,3 +253,146 @@ def coin(cel, x, y, r, seed=0, tilt=1.0):
     pts = np.array([(x + math.cos(a) * r, y + math.sin(a) * r * tilt) for a in np.linspace(0, 6.283, 9)[:-1]])
     cel.fill(pts, BRASS); cel.shade(pts + [-r * 0.28, r * 0.22], c('#b98a45'), pts); cel.line(pts, 1.5, closed=True, seed=seed)
     cel.line([(x - r * 0.4, y - r * 0.1 * tilt), (x, y - r * 0.45 * tilt), (x + r * 0.4, y - r * 0.1 * tilt)], 1.0, c('#fff0c0'), seed=seed + 1)
+
+
+# ----------------------------------------------------------------------------- öbür kişiler: ortak baş kurucu
+SCARF = [(c('#e9dfe8'), c('#a99bb8')), (c('#c9a45a'), c('#8f6f4c')), (c('#9fb0c6'), c('#6f7a9c'))]
+WHT, WHT_S = c('#f3ece0'), c('#b3a6b6')
+
+
+def mk_head(w=17.0, h=19.0, s=1.0, beard=None, must=False, hat=None, hair=BEARD, nose=1.0, lash=False, eye=1.0, hcol=None):
+    """Kişiye özgü baş: ölçüler, sakal ('short' | 'long' | 'point'), bıyık, başlık ('bork' | 'scarf' | 'tall' | 'kalpak' | 'hood' | 'turban' | 'cap')."""
+    hc, hs = hcol or (CAPR, CAPR_S)
+
+    def fn(cel, o, turn=0.0, tilt=0.0, expr='neutral'):
+        ca, sa = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
+        T = lambda q: ((np.asarray(q, np.float64) * s) @ np.array([[ca, sa], [-sa, ca]])) + o + [0, -(h + 1) * s * ca]
+        tx = turn * 3.0
+        if hat == 'scarf': lit(cel, T([(-w - 5, -6), (-w - 4, -h - 5), (0, -h - 10), (w + 4, -h - 5), (w + 5, -6), (w + 14, 30), (0, 38), (-w - 14, 30)]), hc, hs, w=2.1, seed=58)
+        if hat == 'tall': lit(cel, T([(-w - 4, -h), (0, -h - 6), (w + 4, -h), (w + 16, 40), (w + 6, 78), (0, 60), (-w - 6, 78), (-w - 16, 40)]), WHT, WHT_S, w=2.0, seed=58)
+        if hat == 'hood': lit(cel, T([(-w - 7, 6), (-w - 8, -h - 2), (0, -h - 15), (w + 8, -h - 2), (w + 7, 6), (w + 12, 30), (0, 36), (-w - 12, 30)]), hc, hs, w=2.2, seed=58)
+        if hat in (None, 'bork', 'cap', 'kalpak') and hair:
+            hp = T([(-w - 1.5, 4), (-w - 2, -h * 0.7), (0, -h - 2), (w + 2, -h * 0.7), (w + 1.5, 4), (w - 1, -4), (-w + 1, -4)]); cel.fill(hp, hair); cel.line(hp, 1.6, closed=True, seed=57)
+        for sx in (-1, 1): lit(cel, T([(sx * (w - 1), -6), (sx * (w + 3.5), -8), (sx * (w + 4), -1), (sx * (w + 1.5), 4), (sx * (w - 1), 3)]), SKIN, SKIN_S, w=1.5, seed=11)
+        skull = T([(0, -h), (w * 0.6, -h * 0.94), (w * 0.96, -h * 0.5), (w, 0), (w * 0.86, h * 0.5), (w * 0.5, h * 0.9), (0, h), (-w * 0.5, h * 0.9), (-w * 0.86, h * 0.5), (-w, 0), (-w * 0.96, -h * 0.5), (-w * 0.6, -h * 0.94)])
+        lit(cel, skull, SKIN, SKIN_S, w=2.0, seed=12)
+        if beard:
+            bc, bs = (WHT, WHT_S) if hair == WHT else (hair, BEARD_S)
+            L = dict(short=10, long=34, point=24)[beard]
+            b = T([(-w - 0.5, 1), (-w - 2, h * 0.6), (-w * 0.6, h + L * 0.55), (0, h + L) if beard != 'short' else (0, h + L * 0.7), (w * 0.6, h + L * 0.55), (w + 2, h * 0.6), (w + 0.5, 1), (w * 0.7, 7), (tx, 9), (-w * 0.7, 7)])
+            lit(cel, b, bc, bs, w=2.0, seed=13)
+        n0 = 4.4 * nose
+        ns = T([(tx - n0 * 0.6, -2), (tx + n0 * 0.5, -2.4), (tx + n0, 3.6 * nose), (tx + n0 * 0.9, 6 * nose), (tx, 7 * nose), (tx - n0, 5 * nose)])
+        cel.fill(ns, SKIN); cel.shade(ns + A(-1.8, 1.0), SKIN_S, ns); cel.line(T([(tx + n0 * 0.5, -2.4), (tx + n0, 3.6 * nose), (tx + n0 * 0.9, 6 * nose), (tx, 7 * nose)]), 1.6, taper=(0.5, 0.3), seed=45)
+        face(cel, lambda q: T(q), expr, turn, ey=-4.2, ex0=w * 0.46, brow_col=(hair or BEARD) if hair != WHT else c('#8d8598'), my=12.2, mw=0.85)
+        if lash:
+            for sx in (-1, 1): cel.line(T([(sx * w * 0.46 + sx * 4.4, -4.2), (sx * w * 0.46 + sx * 7.4, -6.6)]), 1.5, seed=48 + sx)
+        if expr == 'grief':
+            for sx in (-1, 1): cel.fill(T([(sx * w * 0.46 - 1.4, 1.5), (sx * w * 0.46 + 1.4, 1.5), (sx * w * 0.46 + 1.8, 7), (sx * w * 0.46, 9.5), (sx * w * 0.46 - 1.8, 7)]), c('#cfe2f2'))
+        if must:
+            for sx in (-1, 1): cel.line(T([(tx, 8), (tx + sx * 6, 7.6), (tx + sx * 12, 12.5)]), 3.0, hair if hair != WHT else WHT_S, taper=(0.1, 0.7), seed=40 + sx)
+        if hat in ('bork', 'kalpak'):
+            hh = 22 if hat == 'bork' else 34
+            lit(cel, T([(-w - 0.5, -h * 0.72), (-w * 0.85, -h - hh * 0.7), (-w * 0.3, -h - hh), (w * 0.4, -h - hh), (w * 0.85, -h - hh * 0.7), (w + 0.5, -h * 0.72)]), hc, hs, w=2.0, seed=60)
+            band = [(-w - 3.5, -h * 0.5)] + [(-w - 3.5 + i * (2 * w + 7) / 10, -h * 0.4 + (1.6 if i % 2 else 0)) for i in range(1, 10)] + [(w + 3.5, -h * 0.5), (w + 3, -h * 0.98)] + [(w + 3 - i * (2 * w + 6) / 10, -h * 1.06 - (1.4 if i % 2 else 0)) for i in range(1, 10)] + [(-w - 3, -h * 0.98)]
+            lit(cel, T(band), FUR, FUR_S, w=1.9, smooth=False, seed=61)
+        elif hat == 'cap': lit(cel, T([(-w - 1, -h * 0.55), (-w * 0.8, -h - 8), (0, -h - 13), (w * 0.8, -h - 8), (w + 1, -h * 0.55), (0, -h * 0.8)]), hc, hs, w=1.9, seed=60)
+        elif hat == 'scarf': lit(cel, T([(-w - 2, -h * 0.35), (0, -h * 0.72), (w + 2, -h * 0.35), (w + 3, -h - 3), (0, -h - 9), (-w - 3, -h - 3)]), hc, hs, w=1.9, seed=60)
+        elif hat == 'tall':
+            lit(cel, T([(-w - 1, -h * 0.5), (-w * 0.7, -h - 26), (0, -h - 40), (w * 0.7, -h - 26), (w + 1, -h * 0.5), (0, -h * 0.75)]), CAPR, CAPR_S, w=2.0, seed=60)
+            lit(cel, T([(-w - 2, -h * 0.4), (0, -h * 0.68), (w + 2, -h * 0.4), (w + 2, -h * 0.72), (0, -h), (-w - 2, -h * 0.72)]), BRASS, c('#b98a45'), w=1.7, seed=61)
+            for sx in (-1, 1): cel.line(T([(sx * (w - 2), 2), (sx * (w + 2), 40), (sx * (w - 1), 82)]), 5.5, BEARD, taper=(0, 0.2), seed=63 + sx)      # örgüler
+        elif hat == 'hood': lit(cel, T([(-w - 3, -h * 0.25), (-w * 0.5, -h * 0.9), (0, -h * 0.72), (w * 0.5, -h * 0.9), (w + 3, -h * 0.25), (w + 8, -h - 1), (0, -h - 15), (-w - 8, -h - 1)]), hc, hs, w=2.0, seed=60)
+        elif hat == 'turban':
+            tb = T([(-w - 4, -h * 0.5), (-w - 6, -h - 6), (-w * 0.6, -h - 20), (0, -h - 24), (w * 0.6, -h - 20), (w + 6, -h - 6), (w + 4, -h * 0.5), (0, -h * 0.72)])
+            lit(cel, tb, WHT, WHT_S, w=2.1, seed=60)
+            for q in range(3): cel.line(T([(-w - 3 + q * 2, -h * 0.7 - q * 6), (0, -h * 0.95 - q * 6.5), (w + 3 - q * 2, -h * 0.74 - q * 6)]), 1.2, WHT_S, taper=(0.2, 0.3), seed=62 + q)
+    return fn
+
+
+def _wings(cel, lean, dy):
+    """Azrail'in al kanatları: omuzdan yukarı ve yana açılan üç sıra telek; her telek ayrı çizilir."""
+    for sx in (-1, 1):
+        root = A(sx * 22, -138 + dy)
+        arm = np.array([root, root + (sx * 60, -64), root + (sx * 132, -92), root + (sx * 196, -58)])
+        for row, (L0, col, cs) in enumerate(((150, c('#8e2733'), c('#5e1f33')), (104, c('#b5382f'), c('#7f2a3a')), (62, c('#d2553f'), c('#9a3338')))):
+            n = 9 - row
+            for i in range(n):
+                t = (i + 0.5) / n; p = arm[0] * (1 - t) ** 3 + 3 * arm[1] * t * (1 - t) ** 2 + 3 * arm[2] * t * t * (1 - t) + arm[3] * t ** 3
+                ang = math.radians(96 - sx * 0 + (t - 0.2) * 62) ; L = L0 * (0.62 + 0.5 * math.sin(t * 2.6))
+                d = A(sx * math.cos(ang) * 1.0, math.sin(ang)); nrm = A(-d[1], d[0])
+                wd = 11 + L * 0.06
+                f = np.array([p - nrm * wd * 0.5, p + d * L * 0.5 - nrm * wd, p + d * L, p + d * L * 0.5 + nrm * wd, p + nrm * wd * 0.5])
+                lit(cel, f, col, cs, w=1.6, seed=200 + row * 20 + i + sx)
+        lit(cel, np.vstack([arm + (0, -9), (arm + (0, 9))[::-1]]), c('#7b2433'), c('#521a2c'), w=1.9, seed=260 + sx)
+
+
+AZ_ROBE = (c('#3f4f86'), c('#27305c'))
+MOURN = [dict(k=0.92, sw=31, cw=34, belly=2, coat=cc, sash=(SASH, SASH_S), cuff=(WHT, WHT_S), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=False, long=True, back=None,
+              head=mk_head(15.5, 17.5, hat='scarf', hair=None, lash=True, nose=0.75, hcol=SCARF[i]))
+         for i, cc in enumerate(((c('#5f6f9c'), c('#3c456f')), (c('#8a5a6a'), c('#5c3c52')), (c('#6f8a6a'), c('#4a5c52'))))]
+CAST.update({
+    'mourner0': MOURN[0], 'mourner1': MOURN[1], 'mourner2': MOURN[2],
+    'extra': dict(k=0.95, sw=35, cw=37, belly=0, coat=(c('#8a6a4a'), c('#5c4640')), sash=(c('#5f6f9c'), c('#3c456f')), cuff=(CUFF, CUFF_S), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=True, back=None,
+                  head=mk_head(16, 18.5, must=True, hat='bork', hcol=(c('#4f6f8a'), c('#34496a')))),
+    'boy': dict(k=0.56, sw=30, cw=32, belly=0, coat=(c('#c9a45a'), c('#8f6f4c')), sash=(SASH, SASH_S), cuff=(WHT, WHT_S), pant=(PANT, PANT_S), boot=(BOOT, BOOT_S), straps=False, buckle=False, back=None,
+                head=mk_head(18, 18, s=1.45, hat='cap', nose=0.6, eye=1.2)),
+    'azrail': dict(k=1.12, sw=30, cw=30, belly=-4, coat=AZ_ROBE, sash=(c('#27305c'), c('#1b2146')), cuff=AZ_ROBE, pant=AZ_ROBE, boot=(BOOT, BOOT_S), straps=False, buckle=False, long=True, back=_wings,
+                   head=mk_head(14, 22, beard='point', hair=WHT, hat='hood', nose=1.5, hcol=AZ_ROBE)),
+})
+YOUTH = mk_head(15.5, 18, hat='bork', nose=0.8, hcol=(c('#4f6f8a'), c('#34496a')))
+
+
+def bier(cel, dead=False):
+    """Hasta yiğit yorganın altında; ölünce ak kefen. Baş solda, yer y=0."""
+    lit(cel, [(-118, -2), (-116, -16), (-70, -20), (-66, -4)], WHT, WHT_S, w=1.8, seed=300)                       # yastık
+    YOUTH(cel, A(-78, -22), 0.0, -84, 'blink')
+    col = (WHT, WHT_S) if dead else (c('#d9a84e'), c('#a37848'))
+    q = [(-72, -2), (-70, -30), (-30, -44), (30, -40), (76, -34), (100, -46), (108, -20), (104, -2)]
+    lit(cel, q, *col, w=2.3, seed=301)
+    cel.line([(-40, -40), (-30, -20), (-34, -4)], 1.3, seed=302); cel.line([(30, -38), (38, -18), (34, -4)], 1.3, seed=303)
+    if not dead:
+        for x in (-20, 10, 50): cel.line([(x, -40), (x + 6, -22), (x, -6)], 2.2, SASH, taper=(0.1, 0.1), seed=304 + x)
+
+
+HORSE, HORSE_S, MANE = c('#efe6d6'), c('#a99bb0'), c('#3a2c30')
+
+
+def horse(cel, g=None):
+    """At: yandan, sola bakar. g: dörtnal evresi (None durur; 0/1 iki anahtar çizim: bacaklar toplanmış / açılmış). Nal y=0."""
+    def leg(hx, hy, kx, ky, fx, fy, far):
+        col = (HORSE_S, c('#857a94')) if far else (HORSE, HORSE_S)
+        lit(cel, limb(A(hx, hy), A(kx, ky), A(fx, fy), 13, 8.5, 6), *col, w=2.0, seed=400 + int(hx))
+        lit(cel, [(fx - 8, fy - 3), (fx + 6, fy - 4), (fx + 8, fy + 6), (fx - 10, fy + 6)], c('#3a2c30'), c('#261d27'), w=1.5, smooth=False, seed=410 + int(hx))
+    if g is None: P4 = [(-58, -74, -60, -40, -62, -6), (62, -76, 74, -40, 70, -6)]
+    elif g < 0.5: P4 = [(-58, -74, -30, -50, -8, -22), (62, -76, 40, -46, 22, -20)]                      # toplanmış
+    else: P4 = [(-58, -74, -96, -56, -128, -30), (62, -76, 98, -50, 130, -22)]                            # açılmış
+    for hx, hy, kx, ky, fx, fy in P4: leg(hx + 10, hy, kx + 10, ky, fx + 12, fy, True)
+    tail = [(88, -112), (120, -118), (140, -84), (132, -40), (118, -58), (104, -88)]
+    lit(cel, tail, MANE, BEARD_S, w=1.9, seed=420)
+    body = [(-84, -112), (-50, -128), (0, -122), (50, -126), (88, -114), (98, -86), (80, -62), (20, -56), (-40, -58), (-80, -64), (-98, -88)]
+    lit(cel, body, HORSE, HORSE_S, w=2.5, seed=421)
+    for hx, hy, kx, ky, fx, fy in P4: leg(hx, hy, kx, ky, fx, fy, False)
+    neck = [(-96, -92), (-70, -124), (-76, -168), (-104, -196), (-128, -180), (-122, -130)]
+    lit(cel, neck, HORSE, HORSE_S, w=2.3, seed=422)
+    hd = [(-104, -200), (-88, -206), (-80, -186), (-108, -160), (-150, -130), (-168, -128), (-172, -144), (-150, -166), (-124, -190)]
+    lit(cel, hd, HORSE, HORSE_S, w=2.2, seed=423)
+    lit(cel, [(-96, -204), (-90, -226), (-82, -202)], HORSE, HORSE_S, w=1.6, seed=424)
+    cel.fill([(-120, -178), (-114, -182), (-110, -176), (-116, -172)], c('#2a1c20')); cel.line([(-166, -136), (-152, -134)], 1.4, seed=425)
+    mane = [(-100, -202), (-84, -190), (-66, -172), (-70, -150), (-60, -128), (-74, -124), (-80, -150), (-88, -176)]
+    lit(cel, mane, MANE, BEARD_S, w=1.7, seed=426)
+    lit(cel, [(-36, -126), (36, -124), (42, -78), (-40, -80)], SASH, SASH_S, w=1.9, seed=427)                           # eyer örtüsü
+    cel.line([(-150, -158), (-118, -160), (-60, -118)], 1.8, SASH_S, taper=(0, 0), seed=428)                             # dizgin
+
+
+def rider(cel, sp, g=None, **pose):
+    """Atlı: binici atın sırtında; gövdesi atın ardından çizilir, yakın bacağı eyerden sarkar."""
+    tf = cel.tf
+    c_, s_ = math.cos(math.radians(tf[3])), math.sin(math.radians(tf[3]))
+    cel.tf = (tf[0] + (0 * c_ + 66 * s_) * tf[2] * (-1 if tf[4] else 1), tf[1] - 66 * tf[2] * c_, tf[2] * sp['k'], tf[3], tf[4])
+    human(cel, sp, **pose)
+    cel.tf = tf
+    horse(cel, g)
+    COAT, COAT_S = sp['coat']; BOOT, BOOT_S = sp['boot']
+    lit(cel, [(-16, -128), (14, -130), (10, -92), (-22, -84), (-30, -100)], COAT, COAT_S, w=2.1, seed=430)
+    lit(cel, [(-30, -98), (-12, -90), (-16, -52), (-44, -44), (-48, -54), (-30, -60)], BOOT, BOOT_S, w=2.0, seed=431)

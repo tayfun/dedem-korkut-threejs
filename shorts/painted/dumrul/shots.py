@@ -79,6 +79,19 @@ def tint(rgba, col, amt):
     return out
 
 
+def rays(img, k, f):
+    """İlahî buyruk yalnızca ışıktır: yukarıdan inen huzmeler (kişi gösterilmez)."""
+    if k <= 0: return img
+    m = np.zeros((H, W), np.float32)
+    for i in range(7):
+        a = -0.5 + i * 0.166; x1 = 540 + math.sin(a) * 2600; w = 70 + 30 * math.sin(i * 2.1)
+        o = 0.5 + 0.3 * math.sin(f * 0.11 + i * 1.7)
+        lay = np.zeros((H, W), np.uint8); cv2.fillPoly(lay, [np.array([(520, -40), (560, -40), (x1 + w, 1960), (x1 - w, 1960)], np.int32)], 255, cv2.LINE_AA)
+        m += lay.astype(np.float32) / 255 * o
+    m = C.blur(m, 18)[..., None] * k
+    return C.screen(img, m * np.array([1.0, 0.92, 0.7], np.float32) * 0.6) + 0 * img
+
+
 POSE = ('hl', 'hr', 'kl', 'kr', 'expr', 'turn', 'tilt', 'puff', 'lean', 'sink', 'bl', 'br')
 BLINKS = ('neutral', 'smug', 'joy', 'grief')
 
@@ -90,8 +103,11 @@ def draw_actor(cel, cam, a, ud, d, idx):
     cel.light = np.array(a.get('light', (-2.4, 1.8))); cel.d = d; cel._n = idx * 1000
     if kind == 'flag':
         cel.tf = (xy[0][0], xy[0][1], k, 0, False); cel.wob = 0.15; flag(cel, d); return
-    sp = K.CAST[kind]
-    cel.tf = (xy[0][0], xy[0][1], k * sp['k'], 0, bool(a.get('flip', False))); cel.wob = 0.22
+    if kind == 'bier':
+        cel.tf = (xy[0][0], xy[0][1], k, 0, False); cel.wob = 0.15; K.bier(cel, bool(val(a.get('dead', False), ud))); return
+    rid = kind == 'rider'
+    sp = K.CAST[a['who'] if rid else kind]
+    cel.tf = (xy[0][0], xy[0][1] - float(val(a.get('up', 0), ud)) * k * 100, k * (1 if rid else sp['k']), float(val(a.get('rot', 0), ud)), bool(a.get('flip', False))); cel.wob = 0.22
     pose = {p: val(a[p], ud) for p in POSE if p in a}
     for p in ('hl', 'hr'):
         if p in pose: pose[p] = tuple(np.asarray(pose[p], np.float64))
@@ -99,7 +115,11 @@ def draw_actor(cel, cam, a, ud, d, idx):
         if p in pose: pose[p] = float(pose[p])
     if pose.get('expr', 'neutral') in BLINKS and (d + idx * 17) % 44 in (20, 21): pose['expr'] = 'blink'
     if val(a.get('walk', False), ud): pose['step'] = d * 0.95
-    K.human(cel, sp, **pose)
+    if rid:
+        gal = val(a.get('gallop', False), ud)
+        if gal: cel.tf = (cel.tf[0], cel.tf[1] - (10 if d % 2 else 0) * k, cel.tf[2], (-4 if d % 2 else 3) * (-1 if cel.tf[4] else 1), cel.tf[4])
+        K.rider(cel, sp, (d % 2) if gal else None, **pose)
+    else: K.human(cel, sp, **pose)
 
 
 def run(shot, f, n):
@@ -109,14 +129,16 @@ def run(shot, f, n):
     if shot.get('shake'):
         rng = np.random.default_rng(d * 31 + 5); at = at + rng.normal(0, shot['shake'], 3) * (1 if shot.get('shake_at', 0) <= u else 0)
     cam = S.camera(tuple(eye), tuple(at), shot.get('fov', 58))
+    S.WORLD['oba'] = shot.get('set') == 'oba'
     back, body, front = S.layers(cam)
     high = cam.eye[2] > S.TOP + 0.2
     acts = [(i, a, np.asarray(val(a['pos'], ud), np.float64)) for i, a in enumerate(shot.get('a', []))]
     acts.sort(key=lambda it: -cam.project([it[2]])[1][0])
     for i, a, p in acts:                                                      # yere düşen gölgeler
         if a['k'] == 'flag' or a.get('noshadow'): continue
-        if high: back = S.ground_shadow(back, cam, p, 1.9 * K.CAST[a['k']]['k'])
-        elif p[1] < S.Y0: front[..., :3] = S.ground_shadow(front[..., :3], cam, p, 1.9 * K.CAST[a['k']]['k'])
+        hh, rr = (1.0, 0.8) if a['k'] == 'bier' else (2.5, 0.8) if a['k'] == 'rider' else (1.9 * K.CAST[a['k']]['k'], 0.42)
+        if high: back = S.ground_shadow(back, cam, p, hh, rr)
+        elif p[1] < S.Y0: front[..., :3] = S.ground_shadow(front[..., :3], cam, p, hh, rr)
     fo = shot.get('focus', 0)
     if fo: back = C.blur(back, fo); body = C.blur(body, fo); front = C.blur(front, fo)
     mid, top = Cel(W, H), Cel(W, H)
@@ -127,6 +149,9 @@ def run(shot, f, n):
     img = C.over(C.over(img, body), front)
     img = C.over(img, tint(top.rgba(), HAZE, 0.04))
     if shot.get('reeds'): img = C.over(img, reeds(f // 3))
+    if shot.get('dim'): img = img * (1 - float(val(shot['dim'], u))) * np.array([0.96, 0.97, 1.06], np.float32) ** float(val(shot['dim'], u) * 6)
+    if shot.get('rays'): img = rays(img, float(val(shot['rays'], u)), f)
+    if shot.get('wash'): img = img + (np.asarray(shot['wash'][0], np.float32) - img) * float(val(shot['wash'][1], u))
     return C.finish(img, f, hal=shot.get('hal', 0.22), vig=0.14)
 
 
@@ -251,6 +276,88 @@ SCENES['ovunme'] = [
     dict(n='Eşya: uzak diyarlara uçan kuşlar', c='Rum’a, Şam’a gitsin,', eye=(0.0, 11.2, 5.6), at=((5.0, 60.0, 7.0), (6.0, 60.0, 16.0)), fov=52, fx=fx_birds(11)),
     dict(n='Yakın: kendinden memnun', c='ün salsın.”', **NEAR, focus=4, hold=0.5,
          a=[dict(k='dumrul', pos=DK, hl=HIP_L, hr=HIP_R, expr=[(0, 'smug'), (0.35, 'joy')], puff=[(0, 1.0, 'hold'), (0.3, 1.0, 'fast'), (0.42, 1.5, 'hold')], tilt=[(0, 0, 'hold'), (0.3, 0, 'fast'), (0.42, -7, 'hold')])]),
+]
+
+
+def sway(a, b, n=4, u0=0.0, u1=1.0):
+    """Ağıtla sallanma: iki poz arasında tutularak gidip gelir."""
+    return [(u0 + (u1 - u0) * i / n, a if i % 2 == 0 else b, 'hold') for i in range(n + 1)]
+
+
+def M(i, pos, **kw):
+    """Yas tutan kadın: eller yüzde ya da havada, sallanır."""
+    up = kw.pop('up_', False)
+    base = dict(k=f'mourner{i}', pos=pos, expr='grief', kl='open', kr='open', hl=(-14, -168) if up else (-9, -150), hr=(14, -168) if up else (9, -150), bl='out', br='out',
+                tilt=sway(-7, 7, 5), lean=sway(-0.25, 0.25, 5), sink=sway(0, 5, 5))
+    base.update(kw); return base
+
+
+BIER = (-12.4, 14.6, T)
+OB = dict(set='oba')
+RID = dict(k='rider', who='dumrul', flip=True)
+SCENES['oba'] = [
+    dict(n='Geniş: oba', c='Bir gün köprüsünün yamacına|bir bölük oba konmuştu.', **OB, eye=((-9.0, -3.0, 6.1), (-9.4, -0.5, 5.9)), at=(-13.0, 18.0, 5.0), fov=52,
+         a=[dict(k='extra', pos=(-10.6, 13.0, T), hl=HIP_L, hr=DOWN_R, expr='neutral', turn=-0.5), dict(k='mourner0', pos=(-14.6, 15.0, T), hl=DOWN_L, hr=DOWN_R, expr='neutral', turn=0.6),
+            dict(k='boy', pos=[(0, (-15.5, 12.0, T), 'lin'), (1, (-11.8, 11.4, T), 'hold')], walk=True, hl=(-40, -130), hr=(40, -130), expr='joy')]),
+    dict(n='Yakın: hasta yiğit', c='O obada iyi, güzel|bir yiğit hastalandı;', **OB, eye=((-10.4, 8.4, 5.3), (-10.7, 8.8, 5.2)), at=(-12.2, 14.6, 4.6), fov=40,
+         a=[dict(k='bier', pos=BIER), M(1, (-13.0, 15.4, T), sink=28, tilt=sway(-3, 4, 3), lean=0, hl=(-9, -150), hr=(9, -150))]),
+    dict(n='Geniş: ışık söner', c='Allah’ın buyruğuyla öldü.', **OB, eye=((-10.9, 8.6, 5.6), (-10.9, 8.0, 5.9)), at=(-12.3, 14.6, 4.6), fov=44, dim=[(0, 0.0, 'lin'), (0.55, 0.0, 'lin'), (0.9, 0.28, 'hold')], rays=[(0, 0.7, 'lin'), (0.6, 0.0, 'hold')],
+         a=[dict(k='bier', pos=BIER, dead=[(0, False), (0.55, True)]), M(1, (-13.0, 15.4, T), sink=28, tilt=[(0, 0, 'hold'), (0.55, 0, 'fast'), (0.65, 14, 'hold')], lean=0, up_=[(0, False), (0.6, True)],
+                                                                                 hl=[(0, (-9, -150), 'hold'), (0.55, (-9, -150), 'fast'), (0.65, (-30, -186), 'hold')], hr=[(0, (9, -150), 'hold'), (0.55, (9, -150), 'fast'), (0.65, (30, -186), 'hold')])]),
+    dict(n='Yakın: “oğul”', c='Kimi “oğul” diye,', **OB, eye=(-12.6, 10.8, 5.3), at=(-14.2, 15.6, 5.25), fov=30, focus=5, a=[M(0, (-14.2, 15.6, T), up_=True, hl=sway((-30, -186), (-22, -176), 5), hr=sway((30, -186), (22, -176), 5))]),
+    dict(n='Yakın: “kardeş”', c='kimi “kardeş” diye ağladı;', **OB, eye=(-9.2, 10.6, 5.3), at=(-10.9, 15.2, 5.25), fov=30, focus=5, a=[M(2, (-10.9, 15.2, T))]),
+    dict(n='Geniş: büyük yas', c='o yiğidin üstüne|büyük bir yas koptu.', **OB, eye=((-11.4, 6.6, 6.2), (-11.6, 5.6, 6.6)), at=(-12.4, 14.8, 4.6), fov=50, hold=0.4,
+         a=[dict(k='bier', pos=BIER, dead=True), M(0, (-14.2, 15.6, T), up_=True, hl=sway((-30, -186), (-22, -176), 6), hr=sway((30, -186), (22, -176), 6)), M(1, (-12.6, 16.0, T), sink=24), M(2, (-10.6, 15.4, T)),
+            dict(k='extra', pos=(-9.3, 14.2, T), hl=(-8, -150), hr=(10, -150), kl='open', kr='open', expr='grief', tilt=8), dict(k='extra', pos=(-15.6, 14.0, T), hl=DOWN_L, hr=DOWN_R, expr='grief', tilt=-8, flip=True),
+            dict(k='boy', pos=(-11.4, 13.2, T), hl=(-10, -140), hr=(10, -140), kl='open', kr='open', expr='grief')]),
+]
+
+WIDE4 = dict(eye=((-9.2, 4.6, 6.0), (-9.5, 5.1, 5.9)), at=(-10.4, 14.4, 5.0), fov=56)
+RP = (-9.0, 13.2, T)                                  # atlı Dumrul'un durduğu yer
+RC = dict(eye=((-7.8, 8.6, 6.3), (-7.9, 8.9, 6.3)), at=(-9.1, 13.2, 6.2), fov=32)       # atlıya yakın
+CROWD = [dict(k='bier', pos=BIER, dead=True), M(0, (-14.2, 15.6, T), up_=True), M(1, (-12.6, 16.0, T), sink=24)]
+SCENES['soru'] = [
+    dict(n='Geniş: dörtnala gelir', c='Deli Dumrul|dörtnala yetişti:', **OB, **WIDE4,
+         a=CROWD + [dict(RID, pos=[(0, (0.0, 12.0, T), 'lin'), (0.72, (-8.4, 13.0, T), 'fast'), (0.8, RP, 'hold')], gallop=[(0, True), (0.76, False)], hl=(-40, -118), hr=(40, -118), expr='anger')]),
+    dict(n='Yakın: “Bre kavatlar”', c='“Bre kavatlar,|ne ağlarsınız?', **OB, **RC, focus=4,
+         a=[dict(RID, pos=RP, hl=(-40, -118), hr=snap(0.12, (40, -118), (58, -176)), expr='anger', turn=-0.7, tilt=sway(-5, 4, 3))]),
+    dict(n='İkili: köprüsünü gösterir', c='Köprümün yanında|bu kavga nedir?”', **OB, eye=((-11.6, 6.4, 6.0), (-11.3, 6.8, 6.0)), at=(-8.0, 13.0, 5.4), fov=48,
+         a=[FLAG, dict(RID, pos=RP, hl=(-40, -118), hr=snap(0.15, (58, -176), (72, -150)), kr=[(0, 'fist'), (0.15, 'open')], expr='anger', turn=0.8), M(2, (-10.9, 14.6, T), tilt=0, lean=0, sink=6, turn=0.8)]),
+    dict(n='Yakın: “yiğidimiz öldü”', c='“Hanım, iyi bir|yiğidimiz öldü” dediler,', **OB, eye=(-10.9, 9.2, 5.5), at=(-12.6, 15.0, 4.8), fov=40, a=CROWD + [M(2, (-10.9, 15.2, T))]),
+    dict(n='Geniş: al kanatlı Azrail', c='“al kanatlı Azrail|canını aldı.”', **OB, eye=((-11.2, 5.6, 5.4), (-11.3, 5.2, 5.2)), at=(-12.4, 15.0, 7.2), fov=54, rays=0.25,
+         a=[dict(k='bier', pos=BIER, dead=True), M(0, (-14.2, 15.6, T), up_=True, tilt=-10, lean=0), M(2, (-10.6, 15.4, T), hl=(-6, -150), hr=snap(0.2, (9, -150), (34, -196)), tilt=8, lean=0),
+            dict(k='azrail', pos=(-12.4, 13.6, T), up=[(0, 3.3, 'lin'), (1, 3.7, 'hold')], hl=(-34, -100), hr=(34, -100), kl='open', kr='open', expr='neutral', noshadow=True)]),
+    dict(n='Yakın: küçümser', c='“Azrail dediğiniz|kimdir ki', **OB, **RC, focus=4, a=[dict(RID, pos=RP, hl=(-40, -118), hr=(40, -118), expr='smug', tilt=sway(-6, 5, 2), puff=1.0)]),
+    dict(n='Yakın: yumruk', c='adamın canını alır?', **OB, **RC, focus=4, shake=0.01, a=[dict(RID, pos=RP, hl=(-40, -118), hr=snap(0.15, (40, -118), (54, -190)), expr='anger', puff=1.3, turn=-0.5)]),
+    dict(n='Geniş: göğe seslenir', c='Ya kadir Allah,|birliğin, varlığın|hakkı için', **OB, eye=((-9.4, 7.0, 4.9), (-9.3, 7.4, 4.8)), at=(-9.0, 13.2, 7.0), fov=50, rays=[(0, 0.0, 'lin'), (0.3, 0.75, 'hold')],
+         a=[dict(RID, pos=RP, hl=snap(0.1, (-40, -118), (-52, -196)), hr=snap(0.1, (40, -118), (52, -196)), kl='open', kr='open', expr='anger', tilt=-8)]),
+    dict(n='Çok yakın: gözler', c='Azrail’i gözüme göster;', **OB, eye=(-8.4, 10.6, 6.5), at=(-9.05, 13.2, 6.5), fov=20, focus=6, a=[dict(RID, pos=RP, hl=(-40, -118), hr=(40, -118), expr='anger', turn=[(0, -0.9, 'hold'), (0.5, 0.9, 'hold')])]),
+    dict(n='Geniş: kılıcı savurur', c='savaşayım, çekişeyim,', **OB, **WIDE4, a=CROWD + [dict(RID, pos=RP, hl=(-40, -118), kr='sword', hr=[(0, (50, -150), 'hold'), (0.15, (30, -196), 'fast'), (0.3, (72, -140), 'hold'), (0.55, (34, -198), 'fast'), (0.7, (74, -150), 'hold')],
+                                                                                                    lean=[(0, 0, 'hold'), (0.15, 0.3, 'fast'), (0.3, -0.4, 'hold'), (0.55, 0.3, 'fast'), (0.7, -0.4, 'hold')], expr='anger')]),
+    dict(n='Geniş: kefenin başında', c='yiğidin canını|kurtarayım!”', **OB, eye=((-9.5, 5.1, 5.9), (-9.8, 5.8, 5.7)), at=(-10.4, 14.4, 5.0), fov=52, hold=0.4,
+         a=CROWD + [dict(RID, pos=RP, hl=(-40, -118), kr='sword', hr=snap(0.2, (74, -150), (40, -200)), expr='anger', puff=1.4), dict(k='boy', pos=(-11.2, 13.0, T), hl=(-10, -140), hr=(10, -140), kl='open', kr='open', expr='fear')]),
+]
+
+
+HV = dict(eye=(0.0, 0.0, 60.0), at=((0.0, 40.0, 80.0), (0.0, 40.0, 86.0)), fov=50)        # gökler: yalnızca bulut ve ışık
+AZ = dict(k='azrail', pos=(0.0, 9.0, 62.3), noshadow=True, kl='open', kr='open', light=(-3.0, 2.2))
+SCENES['buyruk'] = [
+    dict(n='Geniş: gök kararır', c='Dumrul’un sözü|Hak Teala’ya|hoş gelmedi.', **HV, dim=[(0, 0.0, 'lin'), (0.7, 0.3, 'hold')], rays=[(0, 0.3, 'lin'), (0.5, 0.9, 'hold')]),
+    dict(n='Yukarıdan bakış', c='“Bak bak, bu deli kavat', eye=((-3.0, -4.0, 17.0), (-2.6, -2.5, 16.0)), at=(0.3, 11.2, 4.2), fov=38, rays=0.55,
+         a=[FLAG, dict(k='dumrul', pos=DK, hl=HIP_L, hr=HIP_R, expr='smug', puff=1.0)]),
+    dict(n='Yakın: kahkaha', c='benim birliğimi bilmez,|birliğime şükretmez;', **NEAR, focus=4, rays=0.35,
+         a=[dict(k='dumrul', pos=DK, hl=HIP_L, hr=HIP_R, expr='joy', puff=sway(1.0, 1.5, 7), tilt=sway(-8, -2, 7), sink=sway(0, 3, 7))]),
+    dict(n='Geniş: ışığın altında gezer', c='ulu dergâhımda gezer,|benlik eder” dedi.', eye=((-2.5, -1.2, 1.35), (-2.3, 0.0, 1.4)), at=(0.6, 10.4, 3.5), reeds=True, rays=0.6,
+         a=[FLAG, dict(k='dumrul', pos=[(0, (-2.6, 11.2, T), 'lin'), (0.8, (1.2, 11.2, T), 'hold')], walk=[(0, True), (0.8, False)], hl=HIP_L, hr=HIP_R, expr='smug', puff=1.2)]),
+    dict(n='Geniş: Azrail huzurda', c='Azrail’e buyurdu:', **HV, rays=0.8, a=[dict(AZ, hl=(-12, -110), hr=(12, -110), bl='down', br='down', tilt=14, expr='blink')]),
+    dict(n='Yakın: başını kaldırır', c='“Ya Azrail, var,', eye=(0.0, 3.4, 61.6), at=(0.0, 9.0, 64.5), fov=36, rays=0.8,
+         a=[dict(AZ, hl=(-12, -110), hr=(12, -110), bl='down', br='down', tilt=[(0, 14, 'hold'), (0.3, 14, 'fast'), (0.45, -5, 'hold')], expr=[(0, 'blink'), (0.4, 'neutral')])]),
+    dict(n='Geniş: kollarını açar', c='o deli kavatın|gözüne görün;', **HV, rays=0.7,
+         a=[dict(AZ, hl=snap(0.2, (-12, -110), (-58, -120)), hr=snap(0.2, (12, -110), (58, -120)), expr='neutral', up=[(0, 0.0, 'hold'), (0.2, 0.0, 'fast'), (0.35, 0.5, 'hold')])]),
+    dict(n='Yakın: benzi sararır', c='benzini sarart,', **NEAR, focus=4, wash=(P.rgb('#efe6b8'), [(0, 0.0, 'lin'), (0.8, 0.45, 'hold')]),
+         a=[dict(k='dumrul', pos=DK, hl=snap(0.2, HIP_L, (-20, -150)), hr=snap(0.2, HIP_R, (20, -150)), kl='open', kr='open', bl='down', br='down', expr=[(0, 'smug'), (0.2, 'fear')], sink=[(0, 0, 'hold'), (0.2, 0, 'fast'), (0.3, 6, 'hold')])]),
+    dict(n='Geniş: Azrail süzülür', c='canını hırıldat, al.”', **HV, rays=0.6, hold=0.4,
+         a=[dict(AZ, hl=(-58, -120), hr=(58, -120), expr='anger', up=[(0, 0.5, 'hold'), (0.25, 0.9, 'slow'), (0.9, -9.0, 'hold')], tilt=10)]),
 ]
 
 

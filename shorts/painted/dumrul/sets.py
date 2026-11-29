@@ -263,6 +263,52 @@ def top_tex(side, ppm=14):
     return cached(f'kopru-top{side}-v1', make), ppm
 
 
+def yurt_tex(seed=0, band='#b5382f', ppm=110):
+    """Otağ: keçe gövde ve kubbe, işlemeli kuşak, kapı. Güneş arkada sağda: sol yan mor gölgede, sağ kenar ışıkta. Taban ortası dokunun alt ortasıdır."""
+    def make():
+        w, h = int(5.6 * ppm), int(3.7 * ppm)
+        Y, X = np.mgrid[0:h, 0:w].astype(F)
+        x, z = (X - w / 2) / ppm, (h - Y) / ppm
+        wall = (np.abs(x) < 2.5 + 0.02 * P.noise(h, w, 30, seed + 1)) & (z < 1.7)
+        dome_h = 1.7 + 1.75 * np.sqrt(np.clip(1 - (x / 2.62) ** 2, 0, 1)) ** 1.25
+        dome = (z >= 1.7) & (z < dome_h) & (np.abs(x) < 2.62)
+        a = (wall | dome).astype(F)
+        lit_ = smooth((x + 1.4) / 2.6)[..., None]
+        felt, felt_s = rgb('#f6ead0'), rgb('#b9a9b6')
+        g = mix(felt_s, felt, lit_ * 0.85) * (1 + 0.05 * P.fbm(h, w, seed + 2)[..., None])
+        g = mix(g, g * rgb('#f3d2b0') / rgb('#b9a8b0'), smooth(1 - z / 1.2)[..., None] * 0.3)                 # yerden sıcak yansıma
+        bandm = ((z > 1.55) & (z < 1.95) & (np.abs(x) < 2.6))[..., None]
+        g = np.where(bandm, mix(rgb(band) * 0.62, rgb(band), lit_), g)
+        zig = (np.abs(((x * 3.2) % 1) - 0.5) * 0.3 + 1.66 < z) & (z < 1.84) & bandm[..., 0]
+        g[zig] = mix(rgb('#b98a45'), rgb('#e6bd62'), lit_[zig])
+        door = (np.abs(x + 0.3) < 0.48) & (z < 1.5)
+        g[door] = rgb('#3b3450'); frame = (np.abs(x + 0.3) < 0.58) & (z < 1.6) & ~door; g[frame] = mix(rgb(band) * 0.6, rgb(band), 0.5)
+        ribs = (np.abs(((x / np.maximum(0.2, (dome_h - z + 0.4))) * 2.2) % 1 - 0.5) < 0.03) & dome
+        g[ribs] *= 0.86
+        lab = (bandm[..., 0].astype(np.int32) + door * 2 + frame * 3 + dome * 4)
+        ang = np.where(dome, np.arctan2(1.2, -x * 1.2), 1.571).astype(F)
+        out = P.strokes(g.astype(F).copy(), int(h * w / 420), seed + 3, g.astype(F), (18, 46), (6, 13), ang, 0.35, a, lab, jit=0.035)
+        rim = smooth((x - 2.2) / 0.25)[..., None] * a[..., None]
+        out = mix(out, rgb('#fff1d2'), rim * 0.8)
+        cap = (np.hypot(x, (z - 3.45) * 2.4) < 0.42)
+        out[cap] = rgb('#5a4648'); a = np.maximum(a, cap.astype(F))
+        return C.premul(P.tooth(out, seed + 4), cv2.GaussianBlur(a, (0, 0), 0.7))
+    return cached(f'yurt-{seed}-v3', make), ppm
+
+
+OBA = [((-21.0, 27.0, TOP), 0, '#b5382f', 1.0), ((-13.5, 24.0, TOP), 1, '#3f6f8a', 1.15), ((-18.5, 19.5, TOP), 2, '#6c8a4a', 0.95), ((-8.5, 30.0, TOP), 3, '#b5382f', 0.9)]      # obanın otağları: sol yakada
+
+
+def sprite(img, cam, tex, ppm, pos, k=1.0):
+    """Boyalı levhayı dünyadaki yerine diker: taban ortası pos, ölçek kameradan."""
+    xy, z = cam.project([pos])
+    if z[0] < 0.5: return img
+    sc = cam.f / z[0] / ppm * k; th, tw = tex.shape[:2]
+    M = np.array([[sc, 0, xy[0][0] - tw / 2 * sc], [0, sc, xy[0][1] - th * sc]], F)
+    if xy[0][0] + tw * sc < 0 or xy[0][0] - tw * sc > W: return img
+    return C.over(img, np.clip(cv2.warpAffine(tex, M, (W, H), flags=cv2.INTER_AREA if sc < 1 else cv2.INTER_CUBIC, borderValue=0), 0, 1))
+
+
 # ----------------------------------------------------------------------------- kare kurucu
 BASE = dict(eye=(-2.5, -1.2, 1.35), target=(0.7, 10.4, 3.25), fov=58)
 HAZE = (rgb('#d9dccb'), 14.0, 0.016)
@@ -277,7 +323,11 @@ def sky_at(cam):
     hy = cam.project([[cam.eye[0] + (cam.R[2][0]) * 1e6, cam.eye[1] + abs(cam.R[2][1]) * 1e6 + 1e6, cam.eye[2]]])[0][0][1]
     s = sky()
     k = cam.f / camera().f
-    oy = int(np.clip(HOR_P - hy / k, 0, s.shape[0] - H / k)); hh = int(H / k); ww = int(W / k)
+    hh = int(H / k); ww = int(W / k)
+    if HOR_P - hy / k < -300:                                   # dimdik yukarı bakış: yalnızca gök (ufkun üstü kareye yayılır)
+        ox = int((s.shape[1] - ww) / 2)
+        return cv2.resize(s[0:int(HOR_P - 190), ox:ox + ww], (W, H), interpolation=cv2.INTER_CUBIC)
+    oy = int(np.clip(HOR_P - hy / k, 0, s.shape[0] - H / k))
     ox = int(np.clip(200 + (W - ww) / 2 + cam.R[2][0] * 260, 0, s.shape[1] - ww))
     crop = s[oy:oy + hh, ox:ox + ww]
     return cv2.resize(crop, (W, H), interpolation=cv2.INTER_CUBIC) if (hh, ww) != (H, W) else crop.copy()
@@ -292,11 +342,12 @@ def _on(dst, src):
 
 
 _last = {}
+WORLD = dict(oba=False)       # oba konduysa sol yakada otağlar durur
 
 
 def layers(cam):
     """Kamera kıpırdamıyorsa katmanlar yeniden kurulmaz."""
-    key = (tuple(np.round(cam.eye, 5)), tuple(np.round(cam.R.ravel(), 6)), round(cam.f, 3))
+    key = (tuple(np.round(cam.eye, 5)), tuple(np.round(cam.R.ravel(), 6)), round(cam.f, 3), WORLD['oba'])
     if _last.get('key') != key: _last['key'] = key; _last['val'] = _layers(cam)
     a, b, c = _last['val']
     return a.copy(), b.copy(), c.copy()
@@ -328,6 +379,10 @@ def _layers(cam):
         img = C.over(img, cam.warp_plane(tx, (BANK * side, -30, TOP), (side, 0, 0), (0, 1, 0), pp, HAZE))
     dt, dp = deck_tex()
     img = C.over(img, cam.warp_plane(dt, (-HALF, Y0, TOP), (1, 0, 0), (0, 1, 0), dp))
+    if WORLD['oba']:
+        for pos, sd, band, kk in sorted(OBA, key=lambda o: -cam.project([o[0]])[1][0]):
+            img = ground_shadow(img, cam, pos, 3.2 * kk, 2.3 * kk, 0.55)
+            tx, pp = yurt_tex(sd, band); img = sprite(img, cam, tx, pp, pos, kk)
     return img, _blank(), _blank()
 
 

@@ -22,6 +22,7 @@ def _frame(a):
 
 def warm():
     S.plate(S.camera()); S.plate(S.camera((-4, 8, 5.5), (0, 11, 5)))
+    S.WORLD['oba'] = True; S.plate(S.camera((-9, -3, 6), (-13, 18, 5))); S.WORLD['oba'] = False
 
 
 def sheet(slug, u=0.6, jobs=10):
