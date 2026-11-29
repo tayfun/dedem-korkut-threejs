@@ -124,18 +124,18 @@ SCENES['buyruk'] = [
                  up=[(0, 0.0, 'hold'), (0.2, 0.0, 'fast'), (0.35, 0.6, 'hold'), (0.5, 0.9, 'slow'), (0.95, -9.0, 'hold')])]),
 ]
 
-AZP = (-0.9, 12.0, T)
+AZP = (-0.9, 12.3, T)
 DECK3 = dict(eye=((-4.6, 5.6, 5.6), (-4.3, 5.9, 5.6)), at=(0.4, 11.2, 5.2), fov=50)
 SCENES['guvercin'] = [
     dict(n='İkili: Azrail köprüye iner', c='Azrail çıkageldi.', **DECK3,
-         a=[FLAG, D((1.9, 10.7, T), expr=[(0, 'smug'), (0.3, 'fear')], turn=-0.8, sink=[(0, 0, 'hold'), (0.3, 0, 'fast'), (0.4, 7, 'hold')], hl=snap(0.3, HIP_L, (-30, -140)), kl=[(0, 'fist'), (0.3, 'open')]),
+         a=[FLAG, D((1.9, 10.3, T), expr=[(0, 'smug'), (0.3, 'fear')], turn=-0.8, sink=[(0, 0, 'hold'), (0.3, 0, 'fast'), (0.4, 7, 'hold')], hl=snap(0.3, HIP_L, (-30, -140)), kl=[(0, 'fist'), (0.3, 'open')]),
             dict(AZ, pos=AZP, up=[(0, 5.0, 'fast'), (0.4, 0.5, 'lin'), (0.55, 0.0, 'hold')], turn=0.6)]),
     dict(n='İkili: kılıcını sıyırıp saldırır', c='Dumrul kara kılıcını|sıyırıp saldırdı;', **DECK3,
-         a=[FLAG, D([(0, (1.9, 10.7, T), 'hold'), (0.45, (1.9, 10.7, T), 'fast'), (0.62, (0.3, 10.9, T), 'hold')], kl=[(0, 'fist'), (0.15, 'sword')], hl=[(0, (-41, -96), 'hold'), (0.12, (-41, -96), 'fast'), (0.22, (-50, -200), 'hold'), (0.45, (-44, -206), 'fast'), (0.6, (-74, -128), 'hold')],
+         a=[FLAG, D([(0, (1.9, 10.3, T), 'hold'), (0.45, (1.9, 10.3, T), 'fast'), (0.62, (0.3, 10.4, T), 'hold')], kl=[(0, 'fist'), (0.15, 'sword')], hl=[(0, (-41, -96), 'hold'), (0.12, (-41, -96), 'fast'), (0.22, (-50, -200), 'hold'), (0.45, (-44, -206), 'fast'), (0.6, (-74, -128), 'hold')],
                     expr='anger', turn=-0.9, lean=[(0, 0, 'hold'), (0.45, 0.3, 'fast'), (0.6, -0.8, 'hold')], puff=1.2),
             dict(AZ, pos=AZP, turn=0.6)]),
     dict(n='İkili: güvercin olur', c='Azrail bir güvercin oldu,', **DECK3, fx=fx_dove((AZP[0], AZP[1], T + 1.5), 0.0, (300, 300)),
-         a=[FLAG, D((0.3, 10.9, T), kl='sword', hl=(-74, -128), expr='fear', turn=-0.9, lean=-0.8)]),
+         a=[FLAG, D((0.3, 10.4, T), kl='sword', hl=(-74, -128), expr='fear', turn=-0.9, lean=-0.8)]),
     dict(n='Geniş: uçtu gitti', c='uçtu gitti.', eye=(0.0, 11.2, 5.6), at=((5.0, 60.0, 9.0), (6.0, 60.0, 17.0)), fov=52, fx=fx_dove((2.0, 30.0, 9.0), 0.0, (880, -260)), hold=0.3),
 ]
 
