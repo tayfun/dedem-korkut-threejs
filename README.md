@@ -207,6 +207,48 @@ and what you actually watched or listened to.
 
 ---
 
+## Learnings
+
+### Where the render time goes (painted method)
+
+Measured on 15 frames across five shots, on an i5-12450HX (12 threads) with an RTX 4060 (8 GB), one core:
+
+| Step | Per frame | Share |
+|---|---|---|
+| Laying the painted planes into the frame (background) | 1.33 s | 67% |
+| Film finish (glow, vignette) | 0.20 s | 10% |
+| Ground shadows | 0.14 s | 7% |
+| Drawing the characters (cairo) | 0.09 s | 4% |
+| Everything else | 0.22 s | 12% |
+| **Total** | **1.98 s** | |
+
+- The 2-minute film (3,027 frames) takes about 32 minutes with ten worker processes. That is 0.63 s of wall time per frame, so ten workers give only about a 3× speed-up over one. The cause has not been measured; the likely suspects are memory traffic from the very large textures and the four slower efficiency cores.
+- The time is not lost to Python in general. The heavy work already runs in C (OpenCV, cairo, ffmpeg), and the SVG method's rasteriser (resvg) is Rust. The slow part is the numpy code that builds per-pixel coordinate maps for about ten planes per frame, some from textures of 11 million pixels.
+
+### How to make it faster
+
+None of these has been built yet; the gains are estimates.
+
+1. **Stop redoing the background.** It is two thirds of the cost and only changes when the camera moves. Static shots are already cached; slow push-ins could be rendered at a few camera positions and re-projected in between. Estimated 2–3× on the whole render.
+2. **Cheaper warps.** Use OpenCV's built-in perspective warp and smaller copies of each texture for distant views.
+3. **Draft mode and per-shot caching.** Half resolution is about 4× faster and is enough to judge staging. Caching is per scene today (`shorts/out/boyali-parts/`); per shot would mean a change re-renders 3 seconds of film, not 10.
+4. **Fix the parallel scaling.** Measure with 4, 6 and 8 workers and share the textures between processes.
+5. **GPU, for the background and finish only.** Drawing textured planes in perspective with haze is what a graphics card does; moving those two steps to OpenGL shaders (for example `moderngl`, headless) should cut them from about 1.5 s to a few hundredths of a second per frame, roughly 5–8× overall. Untested on this machine, and it means rewriting the camera and compositing code. Worth it only if several more painted films are planned.
+
+Not worth doing:
+
+- **GPU video encoding.** Encoding is under 1% of the time, and NVENC looks worse than x264 at the same file size.
+- **Rewriting the engine in a lower-level language.** Items 1 and 2 remove the slow Python; a rewrite would cost as much as the GPU path for less gain.
+- **Skia in place of cairo.** Character drawing is only 4% of the frame.
+
+Items 1–4 together should bring the full film from about 32 minutes to under 10.
+
+### Iteration costs more than rendering
+
+The full render ran three times; most of the time on the painted film went into writing shots and checking stills. Tools that shorten that loop (overview sheets, frame strips, the per-scene parts cache, sound-only rebuilds in about two minutes) paid off more than render speed did.
+
+---
+
 ## Which to use
 
 - **A reader-paced web experience** → method 1.
