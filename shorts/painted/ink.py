@@ -82,7 +82,7 @@ class Cel:
         if len(P) < 2: return
         seg = np.hypot(*np.diff(P, axis=0).T); t = np.concatenate([[0], np.cumsum(seg)]) / max(1e-6, seg.sum())
         s = (self.tf[2] if self.tf else 1.0)
-        wd = w * max(0.55, min(1.6, s ** 0.5 * 1.25)) * (1 + press * noise1(t, seed + len(pts) * 31 + int(P[0][0] * 3)))
+        wd = w * max(0.55, min(1.6, s ** 0.5 * 1.25)) * (1 + press * noise1(t, abs(seed + len(pts) * 31 + int(P[0][0] * 3))))
         if not closed:
             a, b = taper
             if a > 0: wd = wd * np.clip(0.15 + 0.85 * t / a, 0, 1)

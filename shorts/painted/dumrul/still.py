@@ -10,7 +10,7 @@ if __name__ == '__main__':
     if what == 'plate': img = C.finish(S.plate(S.camera()))
     else:
         from . import shots
-        img = shots.frame(what, int(sys.argv[3]))
+        img = shots.still(what, int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 and not sys.argv[4].startswith('-') else 0.6)
     print('%.1f sn' % (time.time() - t))
     C.save(out, img)
     for i, a in enumerate(sys.argv):

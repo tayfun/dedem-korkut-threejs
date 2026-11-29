@@ -9,7 +9,8 @@ from ..cam import Camera3D
 
 W, H = 1080, 1920
 SUN = np.array([-0.30, -0.62, -0.72]); SUN /= np.linalg.norm(SUN)
-BED, BANK, TOP, RAD, Y0, Y1, HALF = 3.4, 6.0, 3.9, 2.6, 10.0, 10.8, 9.0
+BED, BANK, TOP, RAD, Y0, Y1, HALF = 3.4, 6.0, 3.9, 2.6, 10.0, 12.4, 9.0
+BH = TOP                 # yamaçların yüksekliği: köprünün üstü iki yakayla aynı düzlükte
 CACHE = 'shorts/out/cache'
 
 SKY = [(0.0, rgb('#5f95c6')), (0.45, rgb('#8fbbd6')), (0.8, rgb('#c9dccf')), (1.0, rgb('#f0e2bd'))]
@@ -21,15 +22,32 @@ STONE = [rgb('#7c7696'), rgb('#6a6689'), rgb('#8a8199'), rgb('#77708a'), rgb('#8
 STONE_LIT, SOFFIT = rgb('#ecd7b4'), rgb('#474261')
 
 
+_mem = {}
+
+
 def cached(name, fn):
+    """Boyanan doku bir kez diske, bir kez de işlemin belleğine yazılır."""
+    if name in _mem: return _mem[name]
     os.makedirs(CACHE, exist_ok=True)
     p = f'{CACHE}/{name}.npy'
-    if os.path.exists(p): return np.load(p).astype(F)
-    a = fn(); np.save(p, a.astype(np.float16)); return a
+    if os.path.exists(p): a = np.load(p).astype(F)
+    else: a = fn(); np.save(p, a.astype(np.float16))
+    _mem[name] = a; return a
+
+
+def part(name, tex, lo=None, hi=None):
+    """Dokunun bir şeridi dışındaki satırları boşaltılmış kopyası (bellekte tutulur)."""
+    if name not in _mem:
+        t = tex.copy()
+        if lo is not None: t[:lo] = 0
+        if hi is not None: t[hi:] = 0
+        _mem[name] = t
+    return _mem[name]
 
 
 def in_shadow(x, y, z=0.0):
     """Dünya noktası köprünün gölgesinde mi? Işın güneşe doğru geri izlenir, köprü gövdesine çarparsa gölgedir."""
+    x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
     out = np.zeros(np.broadcast(x, y).shape, bool)
     for yw in (Y0, Y1):
         t = (y - yw) / SUN[1]
@@ -123,7 +141,7 @@ def bed_tex(ya, yb, ppm, name):
 def slope_tex(side, ppm=44):
     """Yamaç: toprak, aşağı akan fırça izleri, kuru ot öbekleri, taşlar. side=-1 sol, +1 sağ."""
     def make():
-        L = math.hypot(BANK - BED, 2.4)
+        L = math.hypot(BANK - BED, BH)
         h, w = int(66 * ppm), int(L * ppm)
         V, U = np.mgrid[0:h, 0:w].astype(F)
         up = (U / w) if side > 0 else (1 - U / w)                              # 0 dipte, 1 tepede
@@ -132,7 +150,7 @@ def slope_tex(side, ppm=44):
         grass = smooth((up - 0.62 + 0.18 * P.fbm(h, w, 23 + side, ((60, 60), (20, 20)))) / 0.2)[..., None]
         g = mix(g, mix(GRASS_D, GRASS, smooth(0.5 + 0.4 * P.fbm(h, w, 24 + side))[..., None]) * lit, grass)
         x = (BED + (BANK - BED) * up) * side; y = V / ppm - 6
-        sh = cv2.GaussianBlur(in_shadow(x, y, 2.4 * up).astype(F), (0, 0), 1.5)[..., None]
+        sh = cv2.GaussianBlur(in_shadow(x, y, BH * up).astype(F), (0, 0), 1.5)[..., None]
         g = g * (1 - sh) + g * (SHADOW / MUD) * sh
         out = P.strokes(g.copy(), int(h * w / 700), 25 + side, g, (26, 70), (8, 18), 0.0, 0.35, None, None, jit=0.045)
         out = P.strokes(out, int(h * w / 500), 26 + side, g, (12, 30), (3, 6), 0.0, 0.5, grass[..., 0], None, jit=0.07)
@@ -145,7 +163,7 @@ def slope_tex(side, ppm=44):
             cv2.fillPoly(out, [pts], c.tolist(), cv2.LINE_AA)
             cv2.fillPoly(out, [pts + [0, int(r * 0.5)]], (c * 0.74).tolist(), cv2.LINE_AA); cv2.fillPoly(out, [(pts - [0, 1])], c.tolist(), cv2.LINE_AA)
         return C.premul(P.tooth(out, 5), np.ones((h, w), F))
-    return cached(f'kopru-slope{side}-v3', make), ppm
+    return cached(f'kopru-slope{side}-v4', make), ppm
 
 
 def wall_tex(ppm=260):
@@ -206,40 +224,125 @@ def soffit_tex(ppm=60):
         g = mix(g, rgb('#d9b98f'), (smooth((x + 0.4) / 2.6) * smooth(1 - z / 1.4))[..., None] * 0.35)       # sağdan giren güneşin karna vuran yansıması
         out = P.strokes(g.copy(), int(h * w / 300), 52, g, (14, 34), (5, 10), np.arctan2(x, z).astype(F), 0.3, None, None, jit=0.06)
         return C.premul(out, cv2.GaussianBlur((rr >= RAD - 0.02).astype(F), (0, 0), 0.6))
-    return cached('kopru-soffit-v2', make), ppm
+    return cached('kopru-soffit-v3', make), ppm
+
+
+def deck_tex(ppm=200):
+    """Köprünün üstü: güneş alan, aşınmış kaldırım taşları."""
+    def make():
+        h, w = int((Y1 - Y0) * ppm), int(2 * HALF * ppm)
+        V, U = np.mgrid[0:h, 0:w].astype(np.float64)
+        x, y = U / ppm - HALF, V / ppm + Y0
+        d, tone, idn = P.crevice_w(x / 0.3, y / 0.3, 71, 0.3)
+        g = mix(rgb('#cdb596'), rgb('#e9d6b2'), smooth(0.5 + 0.4 * P.wfbm(x / 1.5, y / 1.5, 72).astype(F))[..., None]) * (1 + (tone - 0.5) * 0.16)[..., None]
+        g = (g * (0.9 + 0.12 * smooth(d / 0.4))[..., None]).astype(F)
+        edge = smooth(1 - np.minimum(y - Y0, Y1 - y) / 0.22)[..., None]           # iki kenarda korkuluk taşı: biraz koyu
+        g = g * (1 - 0.14 * edge)
+        out = P.strokes(g.copy(), int(h * w / 2600), 73, g, (40, 100), (14, 28), 0.0, 0.5, None, (idn % 2147483647).astype(np.int32), jit=0.03)
+        crack = (1 - smooth(d / 0.05))[..., None] * 0.8
+        out = out * (1 - crack) + rgb('#8a7468') * crack
+        return C.premul(P.tooth(out, 7), np.ones((h, w), F))
+    return cached('kopru-deck-v1', make), ppm
+
+
+def top_tex(side, ppm=14):
+    """Yakanın üstü: kuru bozkır otu, köprüye inen toprak yol. side=-1 sol, +1 sağ; u dışa doğru artar."""
+    def make():
+        h, w = int(150 * ppm), int(70 * ppm)
+        V, U = np.mgrid[0:h, 0:w].astype(np.float64)
+        x, y = (BANK + U / ppm) * side, V / ppm - 30
+        g = mix(GRASS_D, GRASS, smooth(0.5 + 0.45 * P.wfbm(x / 9, y / 9, 81 + side).astype(F))[..., None])
+        g = mix(g, EARTH, (smooth(P.wfbm(x / 3, y / 3, 83 + side).astype(F) - 0.2) * 0.6)[..., None])
+        mid = (Y0 + Y1) / 2 + 1.2 * P.vnoise(x / 14, y * 0 + 3.0, 85)
+        road = smooth(1 - (np.abs(y - mid) - 1.0) / 0.9)[..., None]
+        g = mix(g, rgb('#dcc49c') * (1 + 0.05 * P.wfbm(x / 1.2, y / 1.2, 86).astype(F))[..., None], road)
+        g = g.astype(F)
+        out = P.strokes(g.copy(), int(h * w / 110), 87 + side, g, (8, 22), (3, 7), 1.571, 0.5, None, None, jit=0.05)
+        out = P.strokes(out, int(h * w / 200), 88 + side, g * 1.08, (5, 12), (1.5, 3), 1.4, 0.4, (1 - road[..., 0]).astype(F), None, op=(0.4, 0.8), jit=0.08)
+        return C.premul(P.tooth(out, 8), np.ones((h, w), F))
+    return cached(f'kopru-top{side}-v1', make), ppm
 
 
 # ----------------------------------------------------------------------------- kare kurucu
 BASE = dict(eye=(-2.5, -1.2, 1.35), target=(0.7, 10.4, 3.25), fov=58)
+HAZE = (rgb('#d9dccb'), 14.0, 0.016)
 
 
 def camera(eye=None, target=None, fov=None):
     return Camera3D(eye or BASE['eye'], target or BASE['target'], fov or BASE['fov'], W, H)
 
 
-def plate(cam):
-    """Arka plan karesi: gök → uzak yatak ve yamaçlar → kemer karnı → köprü yüzü → yakın yatak ve yamaçlar."""
-    base = camera()
-    far = np.array([[0.0, 1e6, base.eye[2]]])
-    hy = cam.project(far + [cam.eye[0], 0, cam.eye[2] - base.eye[2]])[0][0]
-    hb = base.project(far)[0][0]
-    dx, dy = hy[0] - hb[0], hy[1] - hb[1]
-    s = sky(); oy = int(round(HOR_P - hb[1] - dy)); ox = int(round(200 - dx * 0.0 + (hb[0] - W / 2) * 0 - dx))
-    oy = int(np.clip(oy, 0, s.shape[0] - H)); ox = int(np.clip(ox, 0, s.shape[1] - W))
-    img = s[oy:oy + H, ox:ox + W].copy()
-    haze = (rgb('#d9dccb'), 14.0, 0.016)
+def sky_at(cam):
+    """Gök resmini kameranın bakışına göre keser: ufuk çizgisi yerine oturur, yukarı bakınca gök yukarı kayar."""
+    hy = cam.project([[cam.eye[0] + (cam.R[2][0]) * 1e6, cam.eye[1] + abs(cam.R[2][1]) * 1e6 + 1e6, cam.eye[2]]])[0][0][1]
+    s = sky()
+    k = cam.f / camera().f
+    oy = int(np.clip(HOR_P - hy / k, 0, s.shape[0] - H / k)); hh = int(H / k); ww = int(W / k)
+    ox = int(np.clip(200 + (W - ww) / 2 + cam.R[2][0] * 260, 0, s.shape[1] - ww))
+    crop = s[oy:oy + hh, ox:ox + ww]
+    return cv2.resize(crop, (W, H), interpolation=cv2.INTER_CUBIC) if (hh, ww) != (H, W) else crop.copy()
+
+
+def _blank():
+    return np.zeros((H, W, 4), F)
+
+
+def _on(dst, src):
+    return dst * (1 - src[..., 3:4]) + src
+
+
+_last = {}
+
+
+def layers(cam):
+    """Kamera kıpırdamıyorsa katmanlar yeniden kurulmaz."""
+    key = (tuple(np.round(cam.eye, 5)), tuple(np.round(cam.R.ravel(), 6)), round(cam.f, 3))
+    if _last.get('key') != key: _last['key'] = key; _last['val'] = _layers(cam)
+    a, b, c = _last['val']
+    return a.copy(), b.copy(), c.copy()
+
+
+def _layers(cam):
+    """Kareyi derinlik sırasıyla üç katmanda verir: (arka RGB, köprü gövdesi RGBA, ön RGBA).
+    Köprünün üstündeki ve ardındaki oyuncular arka ile gövde arasına, yatağın ön yarısındakiler gövde ile ön arasına, en öndekiler hepsinin üstüne konur.
+    Kamera köprünün üstündeyken her şey arka katmandadır."""
     (wt, wp), (st, sp_) = wall_tex(), soffit_tex()
-    img = C.over(img, cam.warp_plane(bed_tex(Y0, 70, 40, 'kopru-bedfar-v7'), (-BED, Y0, 0), (1, 0, 0), (0, 1, 0), 40, haze))
-    L = math.hypot(BANK - BED, 2.4); e = ((BANK - BED) / L, 0, 2.4 / L)
-    sl = [(slope_tex(-1), (-BANK, -6, 2.4), (e[0], 0, -e[2])), (slope_tex(1), (BED, -6, 0), e)]
-    for (tx, pp), p0, e1 in sl:                                                # uzak yarı (köprünün ardı)
-        far_t = tx.copy(); far_t[: int((Y1 + 6) * pp)] = 0
-        img = C.over(img, cam.warp_plane(far_t, p0, e1, (0, 1, 0), pp, haze))
+    L = math.hypot(BANK - BED, BH); e = ((BANK - BED) / L, 0, BH / L)
+    sl = [(slope_tex(-1), (-BANK, -6, BH), (e[0], 0, -e[2])), (slope_tex(1), (BED, -6, 0), e)]
+    img = sky_at(cam)
+    high = cam.eye[2] > TOP + 0.2
+    img = C.over(img, cam.warp_plane(bed_tex(Y0, 70, 40, 'kopru-bedfar-v8'), (-BED, Y0, 0), (1, 0, 0), (0, 1, 0), 40, HAZE))
+    for j, ((tx, pp), p0, e1) in enumerate(sl):
+        img = C.over(img, cam.warp_plane(part(f'slope-far{j}', tx, lo=int((Y1 + 6) * pp)), p0, e1, (0, 1, 0), pp, HAZE))
     img = C.over(img, cam.warp_plane(st, (-HALF, Y1, TOP), (1, 0, 0), (0, 0, -1), sp_))
-    img = C.over(img, cam.warp_plane(wt, (-HALF, Y0, TOP), (1, 0, 0), (0, 0, -1), wp))
-    img = C.over(img, cam.warp_plane(bed_tex(3.0, Y0 + 0.02, 300, 'kopru-bedmid-v7'), (-BED, 3.0, 0), (1, 0, 0), (0, 1, 0), 300))
-    img = C.over(img, cam.warp_plane(bed_tex(-1.5, 3.02, 600, 'kopru-bednear-v7'), (-BED, -1.5, 0), (1, 0, 0), (0, 1, 0), 600))
-    for (tx, pp), p0, e1 in sl:
-        near_t = tx.copy(); near_t[int((Y0 + 6) * pp):] = 0
-        img = C.over(img, cam.warp_plane(near_t, p0, e1, (0, 1, 0), pp))
-    return img
+    body = cam.warp_plane(wt, (-HALF, Y0, TOP), (1, 0, 0), (0, 0, -1), wp)
+    front = _blank()
+    front = _on(front, cam.warp_plane(bed_tex(3.0, Y0 + 0.02, 300, 'kopru-bedmid-v8'), (-BED, 3.0, 0), (1, 0, 0), (0, 1, 0), 300))
+    front = _on(front, cam.warp_plane(bed_tex(-1.5, 3.02, 600, 'kopru-bednear-v8'), (-BED, -1.5, 0), (1, 0, 0), (0, 1, 0), 600))
+    for j, ((tx, pp), p0, e1) in enumerate(sl):
+        front = _on(front, cam.warp_plane(part(f'slope-near{j}', tx, hi=int((Y0 + 6) * pp)), p0, e1, (0, 1, 0), pp))
+    if not high: return img, body, front
+    img = C.over(C.over(img, body), front)
+    for side in (-1, 1):
+        tx, pp = top_tex(side)
+        img = C.over(img, cam.warp_plane(tx, (BANK * side, -30, TOP), (side, 0, 0), (0, 1, 0), pp, HAZE))
+    dt, dp = deck_tex()
+    img = C.over(img, cam.warp_plane(dt, (-HALF, Y0, TOP), (1, 0, 0), (0, 1, 0), dp))
+    return img, _blank(), _blank()
+
+
+def plate(cam):
+    a, b, c = layers(cam)
+    return C.over(C.over(a, b), c)
+
+
+def ground_shadow(img, cam, pos, hgt=1.9, r=0.42, amt=0.5):
+    """Oyuncunun yere düşen gölgesi: güneşin yönünde uzanır, mor ve yumuşak kenarlıdır."""
+    p = np.asarray(pos, np.float64); tip = p + np.array([SUN[0], SUN[1], 0]) * (hgt / -SUN[2]) * 0.8
+    u = (tip - p) / (np.linalg.norm(tip - p) + 1e-9); n = np.array([-u[1], u[0], 0])
+    ring = [p + n * r * math.cos(a) - u * r * abs(math.sin(a)) for a in np.linspace(0, math.pi, 7)] + [tip - n * r * 0.8 * math.cos(a) + u * r * abs(math.sin(a)) for a in np.linspace(0, math.pi, 7)]
+    xy, z = cam.project(np.array(ring))
+    if (z < 0.1).any(): return img
+    m = np.zeros((H, W), np.uint8); cv2.fillPoly(m, [np.round(xy * 8).astype(np.int32)], 255, cv2.LINE_AA, 3)
+    m = cv2.GaussianBlur(m.astype(F) / 255, (0, 0), 2.5)[..., None] * amt
+    return img * (1 - m) + img * (SHADOW / MUD) * m

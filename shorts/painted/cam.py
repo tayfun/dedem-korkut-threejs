@@ -35,10 +35,13 @@ class Camera3D:
         fog = (renk, başlangıç, yoğunluk): ışın uzaklığına göre üstel sis."""
         H = self.H_plane(p0, e1, e2)
         Hi = np.linalg.inv(H @ np.diag([1 / ppm, 1 / ppm, 1.0]))
-        ys, xs = np.mgrid[0:self.h, 0:self.w].astype(np.float64)
+        if not hasattr(self, '_g'): self._g = np.mgrid[0:self.h, 0:self.w].astype(F)
+        ys, xs = self._g; Hi = Hi / np.abs(Hi).max()
         d = Hi[2, 0] * xs + Hi[2, 1] * ys + Hi[2, 2]
+        d = np.where(np.abs(d) < 1e-12, 1e-12, d)
         u = (Hi[0, 0] * xs + Hi[0, 1] * ys + Hi[0, 2]) / d; v = (Hi[1, 0] * xs + Hi[1, 1] * ys + Hi[1, 2]) / d
-        zc = H[2, 0] * u / ppm + H[2, 1] * v / ppm + H[2, 2]
+        zc = (H[2, 0] * u / ppm + H[2, 1] * v / ppm + H[2, 2]).astype(F)
+        if not ((u > -2) & (u < tex.shape[1] + 2) & (v > -2) & (v < tex.shape[0] + 2) & (zc > 0.05)).any(): return np.zeros((self.h, self.w, 4), F)
         out = cv2.remap(tex, u.astype(F), v.astype(F), cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         out = np.clip(out, 0, 1)
         ok = (zc > 0.05).astype(F)
